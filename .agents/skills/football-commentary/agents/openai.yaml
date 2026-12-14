@@ -1,0 +1,4 @@
+interface:
+  display_name: "足球解说与战术复盘"
+  short_description: "从真实比赛视频写中文解说，按确认稿制作动态轨迹、慢放和数据复盘"
+  default_prompt: "使用 $football-commentary 看完这段足球视频，先按画面和原声写解说稿，等我确认后制作带动态追踪与战术复盘的成片。"
