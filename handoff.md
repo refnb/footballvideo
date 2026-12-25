@@ -1,5 +1,11 @@
 # 足球解说与战术复盘
 
+## 2026-12-25 · 三人相声
+
+在 [足球解说技能](.agents/skills/football-commentary/SKILL.md#三人相声) 增补三人搭档的写稿规则。主讲拿反常细节追问，张路用慢半拍的战术分析接梗，詹俊在意外球路上多用“卧槽！”，偶尔接四川话。例句按本系列创作，别当作本人原话。新片重找人物和伏笔，尤其别把球员绰号与惊叹剪成一句。保留原有单人、双人及审稿流程。
+
+技能格式校验通过。用虚拟的 35 秒门线解围试写，开头问站在中圈的门将双手还有什么用，救险后用他竖大拇指回扣，回放解释老后卫提前启动。只验证写稿，未合成语音或修改制作脚本。父目录不是该仓库，项目同步通过服务器进行。Git 自带 SSH 无法解析服务器别名时，给当前命令指定系统 OpenSSH。内置 Python 缺 PyYAML 时单独使用临时校验目录。
+
 ## 2026-12-14 · 首次导入
 
 从 `football-commentary.zip` 原样导入 8 个文件。技能入口为 [SKILL.md](.agents/skills/football-commentary/SKILL.md)，依赖、标注和制作命令见 [production.md](.agents/skills/football-commentary/references/production.md)。样片和压缩包均不入库。
