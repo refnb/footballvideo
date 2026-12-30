@@ -1,0 +1,4 @@
+# Preserve the exact bytes of the vendored OCR runtime across Windows and Linux.
+ocr/*.js binary
+ocr/*.gz binary
+ocr/*.txt -text

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; worker-src 'self'; img-src blob:; media-src blob:; base-uri 'none'; form-action 'none'">
 <title>足球视频工作台 · 设计预览</title>
 <style>body{margin:0;background:#08111f} @media(prefers-color-scheme:light){body{background:#eef3f9}}</style>
 </head>
@@ -91,6 +91,11 @@
   & .soft {background:var(--accent);padding:10px 12px;border-radius:8px;font-size:13px;overflow-wrap:anywhere}
   & .warn {color:var(--gold);font-size:13px;overflow-wrap:anywhere}
   & .item {display:grid;grid-template-columns:auto 110px minmax(0,1fr);gap:10px;align-items:center}
+  & .intake button {flex:1 1 auto;min-height:44px}
+  & .intake button:disabled {opacity:.6;cursor:wait}
+  & .intake .primary {padding-inline:12px}
+  & #intakeStatus {color:var(--green)}
+  & #editPlan {line-height:1.65}
   & .sheet {width:100%;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
   & .record {display:grid;grid-template-columns:40px 1fr 100px 100px auto;gap:10px;align-items:center;overflow-wrap:anywhere;font-size:13px}
   & .sheetTitle {font-size:18px}
@@ -140,6 +145,7 @@
   }
   @media (pointer:coarse) {
     & button,& .checks label,& .item select{min-height:44px}
+    & .item input[type=checkbox]{width:24px;height:24px}
     & input:not([type=checkbox]),& textarea,& label textarea,& select{font-size:16px!important}
   }
 }
@@ -232,6 +238,13 @@
           <label>关键回合或时间点<input id="moment" placeholder="留空看全片，也可指定起止时间" value="77 号出脚前，5 号在看谁？"></label>
         </div>
         <div class="soft" id="clueBox" hidden><label>已选群聊线索 · 仅供核对<textarea id="clues" rows="2"></textarea></label></div>
+        <div class="stack tight rule" id="planBox" hidden>
+          <div class="split"><h2>本场剪辑建议</h2><button class="flat" id="dropPlan">移除建议</button></div>
+          <p class="hint">根据已选线索在本机生成。未分析视频画面，剪辑前请核对原片。</p>
+          <label>来源简称（选填）<input id="planGroup" maxlength="40" autocomplete="off" placeholder="例如，周三夜场群"></label>
+          <label>可直接修改，随制作单保存<textarea id="editPlan" rows="12"></textarea></label>
+          <button id="refreshPlan">按当前线索重新生成</button>
+        </div>
       </div>
       <div class="panel stack">
         <div class="split"><h2><span class="num">03</span>创作技能</h2><button class="flat" id="learn">查看写法 ↗</button></div>
@@ -265,7 +278,20 @@
   </section>
   <section data-page="chat" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">群聊线索</h2><button class="flat" data-back>返回制作台</button></div>
-    <p class="hint">只粘贴要用的文字，每行一条。先删去无关姓名和联系方式。本页未连接微信。</p>
+    <div class="soft stack tight">
+      <h3>从 iPhone 微信带入</h3>
+      <p>在指定群截取本回合的讨论，或复制几条消息。截图只在本机识别，工作台不会读取微信历史。</p>
+      <input type="file" id="screenshots" hidden multiple accept="image/png,image/jpeg,image/webp,image/heic,image/heif">
+      <div class="row intake">
+        <button class="primary" id="chooseShots"><svg class="icon" aria-hidden="true"><use href="#md-file"/></svg>选群聊截图</button>
+        <button id="pasteChat">粘贴文字</button>
+      </div>
+      <p id="intakeStatus" class="hint" role="status" hidden></p>
+      <p id="intakeError" class="warn" role="alert" hidden></p>
+      <small id="intakeTip">可选多张，首次加载约 6 MB。竖屏长图会避开两侧头像。</small>
+    </div>
+    <label>群简称（选填，随剪辑建议带回）<input id="groupAlias" maxlength="40" autocomplete="off" placeholder="例如，周三夜场群"></label>
+    <p class="hint">每行一条。先核对号码、姓名和时间，删去无关内容。微信发送时间不一定是视频进度。</p>
     <textarea id="messages" aria-label="选中的群消息" rows="5" placeholder="主角：橙衣 77 阿远&#10;防守：白衣 5 小林&#10;这脚球，把后卫的回头率拉满了。"></textarea>
     <div class="split">
       <button class="flat" id="sample">试用虚构群聊</button>
@@ -275,7 +301,8 @@
       <h2 id="reviewTitle">核对后选用</h2>
       <p class="hint" id="reviewHint"></p>
       <div class="stack" id="candidates"></div>
-      <div class="split"><span class="hint">段子仅供改写，人物与球路还需看原片。</span><button class="primary" id="adopt">带回制作台</button></div>
+      <p class="hint">只用勾选的内容。剪辑建议会带回制作台，可修改开场、回放和收尾。</p>
+      <div class="row intake"><button id="adopt">带回制作台</button><button class="primary" id="plan">生成剪辑建议</button></div>
     </div>
     <div class="warn" id="chatError" role="alert" hidden></div>
   </section>
@@ -336,6 +363,8 @@
   all('[data-back]').forEach(b => b.onclick = () => show('make'));
   el('chatFromMake').onclick = el('chatFromLib').onclick = () => show('chat');
   el('learn').onclick = () => show('library');
+  if (location.hash === '#chat') show('chat');
+  window.addEventListener('hashchange', () => { if (location.hash === '#chat') show('chat'); });
   function message(id, text = '') {
     el(id).textContent = text;
     el(id).hidden = !text;
@@ -373,6 +402,7 @@
     demo = false;
     if (sampleChat) resetReview();
     el('sample').hidden = true;
+    dropPlan();
     el('clues').value = '';
     el('clueBox').hidden = true;
     people.forEach(id => {
@@ -380,10 +410,11 @@
     });
     el('demo').style.display = 'none';
   }
-  const perMatch = [...people, 'clues', 'notes'];
+  const perMatch = [...people, 'clues', 'notes', 'editPlan', 'planGroup', 'messages', 'groupAlias'];
   function checkSource() {
     const current = file || value('url');
-    const changed = current && previousSource && current !== previousSource && perMatch.some(id => value(id));
+    const changed = current && previousSource && current !== previousSource &&
+      (perMatch.some(id => value(id)) || el('messages').readOnly);
     el('changed').hidden = !changed;
     if (current && !changed) previousSource = current;
     return changed;
@@ -395,6 +426,9 @@
   };
   el('clearFields').onclick = () => {
     perMatch.forEach(id => el(id).value = '');
+    dropPlan();
+    resetReview();
+    clearIntake();
     el('clueBox').hidden = true;
     el('keep').click();
   };
@@ -449,16 +483,160 @@
     } catch { return false; }
   }
 
+  // Only explicit user actions can read the clipboard or open the photo picker.
+  const localOnly = location.protocol === 'file:';
+  if (localOnly) {
+    el('chooseShots').hidden = true;
+    el('intakeTip').textContent = '选图识别请打开私网工作台。离线时可从照片复制文字，粘贴到下方。';
+  }
+  let intakeId = 0;
+  function busy(reading) {
+    for (const id of ['chooseShots','pasteChat','parse','sample','plan','adopt']) el(id).disabled = reading;
+    el('messages').readOnly = reading;
+  }
+  function clearIntake() {
+    intakeId++;
+    busy(false);
+    message('intakeStatus');
+    message('intakeError');
+  }
+  function appendChat(text) {
+    // Keep the user's row edits and selections when another batch is appended.
+    const previousRows = sampleChat ? [] : [...el('candidates').children];
+    el('messages').value = [value('messages'), text.trim()].filter(Boolean).join(lines);
+    parse();
+    previousRows.forEach((row,i) => el('candidates').children[i].replaceWith(row));
+  }
+  el('pasteChat').onclick = async () => {
+    clearIntake();
+    const id = intakeId;
+    busy(true);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (id !== intakeId) return;
+      if (!text.trim()) throw new Error();
+      appendChat(text);
+      message('intakeStatus','文字已带入。请在下方勾选需要的内容。');
+    } catch {
+      if (id !== intakeId) return;
+      message('intakeError','未能读取文字。请在下方输入框长按并选择「粘贴」。');
+      el('messages').focus();
+    } finally {
+      if (id === intakeId) busy(false);
+    }
+  };
+  async function screenshotCanvas(imageFile) {
+    const image = new Image();
+    const url = URL.createObjectURL(imageFile);
+    try {
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1350 / image.width, 3200 / image.height);
+      canvas.width = Math.round(image.width * scale);
+      canvas.height = Math.round(image.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = pixels.data, stride = canvas.width * 4;
+      let light = 0;
+      for (let i = 0; i < d.length; i += 100) if (d[i+1] > 128) light++;
+      const dark = light < d.length / 200;
+      // In dark mode incoming messages use light type, outgoing green bubbles use dark type.
+      for (let row = 0; row < d.length; row += stride) {
+        const end = row + stride;
+        let left = end, right = row;
+        if (dark) for (let i = row; i < end; i += 4) {
+          if (d[i+1] - Math.max(d[i], d[i+2]) > 26) { left = Math.min(left,i); right = i; }
+        }
+        for (let i = row; i < end; i += 4) {
+          const luminance = (d[i] + 2*d[i+1] + d[i+2]) / 4;
+          const ink = !dark ? luminance < 125 : i >= left && i <= right ? luminance < 78 : luminance > 130;
+          d[i] = d[i+1] = d[i+2] = ink ? 0 : 255;
+        }
+      }
+      ctx.putImageData(pixels, 0, 0);
+      if (canvas.height > canvas.width * 1.4) {
+        const margin = Math.round(canvas.width * .135);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0,0,margin,canvas.height);
+        ctx.fillRect(canvas.width-margin,0,margin,canvas.height);
+      }
+      return canvas;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function withTimeout(task) {
+    let timeout;
+    const limit = new Promise((_, reject) => { timeout = setTimeout(reject, 60000); });
+    return Promise.race([task,limit]).finally(() => clearTimeout(timeout));
+  }
+  el('chooseShots').onclick = () => el('screenshots').click();
+  el('screenshots').onchange = async () => {
+    const photos = [...el('screenshots').files];
+    el('screenshots').value = '';
+    if (!photos.length || localOnly) return;
+    clearIntake();
+    const id = intakeId;
+    const fallback = '可在 iPhone「照片」中用实况文本复制消息，再粘贴到这里。';
+    const base = new URL('/ocr/', location.href).href;
+    const results = [];
+    let worker;
+    busy(true);
+    message('intakeStatus','正在加载本机识别工具…');
+    try {
+      if (!window.Tesseract) await withTimeout(new Promise((resolve,reject) => {
+        const script = document.createElement('script');
+        script.src = base + 'tesseract.min.js';
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      }));
+      if (id !== intakeId) return;
+      worker = await withTimeout(window.Tesseract.createWorker('chi_sim', 1, {
+        workerPath:base + 'worker.min.js', workerBlobURL:false, corePath:base + 'tesseract-core-lstm.wasm.js',
+        langPath:base.slice(0,-1), cacheMethod:'none', gzip:true, errorHandler:() => {}
+      }));
+      await withTimeout(worker.setParameters({tessedit_pageseg_mode:'6'}));
+      for (const [index,photo] of photos.entries()) {
+        if (id !== intakeId) return;
+        message('intakeStatus','正在本机识别第 ' + (index+1) + ' / ' + photos.length + ' 张…');
+        let canvas;
+        try {
+          canvas = await screenshotCanvas(photo);
+          const {data} = await withTimeout(worker.recognize(canvas));
+          const text = data.text.replace(/([\u3400-\u9fff]) +/g,'$1').replace(/ +(?=[\u3400-\u9fff，。！？：:])/g,'').trim();
+          if (text) results.push(text);
+        } catch {
+          if (canvas) break;
+        } finally {
+          if (canvas) canvas.width = canvas.height = 0;
+        }
+      }
+      if (id !== intakeId) return;
+      if (results.length) appendChat(results.join(lines));
+      message('intakeStatus',results.length ? '已识别 ' + results.length + ' 张。请核对下方文字，勾选要用的行。' : '');
+      if (results.length < photos.length) message('intakeError',(results.length ? '部分截图未能识别。' : '未能识别截图。') + fallback);
+    } catch {
+      if (id !== intakeId) return;
+      message('intakeStatus');
+      message('intakeError','识别工具未能加载，请检查私网连接。' + fallback);
+    } finally {
+      if (id === intakeId) busy(false);
+      if (worker) worker.terminate();
+    }
+  };
+
   const uses = {clue:'补充线索',url:'视频链接',hero:'主角',defender:'防守人',partner:'接应 / 其他',moment:'关键回合'};
   function suggest(line) {
     const link = line.match(/https?:\/\/[^\s，。！？、）]+/i);
     if (link) return ['url',link[0]];
-    const role = line.match(/^(主角|防守人?|接应|其他|时间|回合|关键回合)\s*[:：]\s*(.+)$/);
+    const content = line.replace(/^\[?\d{1,2}:\d{2}\]?\s+(?=[^：:]{1,16}[：:])/,'');
+    const role = content.match(/^(?:[^：:]{1,16}[：:]\s*)?(主角|防守人?|接应|其他|时间|回合|关键回合)\s*[:：]\s*(.+)$/);
     if (role) {
       const kind = {主角:'hero',防守:'defender',防守人:'defender',接应:'partner',其他:'partner'};
       return [kind[role[1]] || 'moment',role[2].trim()];
     }
-    return [/^\d{1,2}:\d{2}/.test(line) ? 'moment' : 'clue',line];
+    return [/^\d{1,2}:\d{2}\s*\S/.test(content) ? 'moment' : 'clue',content];
   }
   function resetReview() {
     sampleChat = false;
@@ -467,11 +645,12 @@
     el('candidates').replaceChildren();
     message('chatError');
   }
-  el('messages').oninput = resetReview;
+  el('messages').oninput = () => { clearIntake(); resetReview(); };
   el('sample').onclick = () => parse(true);
   function parse(example = false) {
     resetReview();
     sampleChat = example;
+    el('plan').hidden = example;
     el('reviewTitle').textContent = example ? '虚构群聊 · 只用于示例回合' : '核对后选用';
     el('reviewHint').textContent = example ? '勾选想试用的行。切换到真实素材时会清除这些示例。'
       : '勾选需要的行，可改用途和内容。一项只能填一条，补充线索可以多选。手填内容优先。';
@@ -494,7 +673,61 @@
     el('review').hidden = false;
   }
   el('parse').onclick = () => parse();
-  el('adopt').onclick = () => {
+  el('candidates').oninput = () => message('chatError');
+  function dropPlan() {
+    el('planBox').hidden = true;
+    el('planGroup').value = el('editPlan').value = '';
+  }
+  el('dropPlan').onclick = dropPlan;
+
+  function draftPlan() {
+    const clues = [...people,'clues'].map(value).join(lines).replace(/ /g,'');
+    const shirts = [...new Set(clues.match(/(?:[红黄蓝绿白黑紫橙粉]衣?)?\d{1,3}号/g) || [])];
+    const time = clues.match(/(?:第)?\d{1,3}(?:\.\d+)?秒/g);
+    const pass = /传给|传球|传中|回做|直塞|斜传|横传|传还是射|想传/.test(clues);
+    const shot = /射|进了|进球|蒙的|蒙进|球进|打门/.test(clues);
+    const reaction = /回头|表情|笑|愣|摊手|懵/.test(clues);
+    let opening = [
+      '先放关键动作前一拍，抛出问题「这一脚，谁先看出了机会？」',
+      '从持球人抬头前切入，先让观众找防守人身后最危险的空当。',
+      '先用全景交代球、接应点和防线，等第一人启动再切近景。',
+      '从主角一个小动作开场，再倒回这次进攻的起点。'
+    ][choice];
+    let replay = [
+      '触球前半秒切慢放，标出脚与球的接触点，再恢复原速看落点。',
+      '在出脚前定格，先看防守人朝向，再看接应人的启动。只画出当时可见的线路。',
+      '定格在空当出现前一拍，用不同颜色标出实际球路和无球跑位。',
+      '按先后顺序并排看主角的两次动作。只有一个可靠镜头就留在本回合。'
+    ][choice];
+    if (pass && shot) {
+      opening = '先停在出脚前，问「这脚是传还是射？」先别给结果。';
+      replay = '把出脚与接应人的启动放在同一帧，半速重看脚面、球路和队友位置。看不清意图就保留悬念。';
+    } else if (/门将|扑救|门线|救险/.test(clues)) {
+      opening = '从球门前最危险的一帧切入，倒回去看谁先动了。';
+      replay = '用全景对齐射门、门将移动与补位。球到门线附近再慢放，画面遮挡时不判断是否过线。';
+    } else if (pass) {
+      replay = '先定格出球前的接应位置，再半速跟球到第一次接触。传球箭头在接球时收住。';
+    } else if (/过人|变向|晃|穿裆/.test(clues)) {
+      replay = '在变向前定格，圈出支撑脚和防守人重心，半速回放第二次触球。';
+    } else if (shot) {
+      replay = '在起脚前停一拍，半速看触球部位和门将站位，再原速放完球的去向。';
+    }
+    const close = reaction ? '如果拍到反应，留一秒给回头或表情，等现场声落下再接梗。'
+      : pass && shot ? '切回接应人的反应，让观众自己选「传」还是「射」。'
+      : '原速再放一次关键动作，用画面回答开头的问题。';
+    const checks = [shirts.length && '核对球衣 ' + shirts.join('、'),time && '核对 ' + [...new Set(time)].join('、'),
+      !shirts.length && '核对人物', '以原片为准，群友的玩笑不当作事实'].filter(Boolean);
+    el('editPlan').value = ['开场 · ' + opening,'现场 · 原速保留完整回合，触球时给场边原声留白。',
+      '回放 · ' + replay, '收尾 · ' + close, '待核 · ' + checks.join('，') + '。'].join(lines);
+    el('planBox').hidden = false;
+  }
+  function canReplacePlan() {
+    return !value('editPlan') || window.confirm('重新生成会替换当前剪辑建议，继续吗？');
+  }
+  el('refreshPlan').onclick = () => { if (canReplacePlan()) draftPlan(); };
+  el('adopt').onclick = () => adopt(false);
+  el('plan').onclick = () => adopt(true);
+  function adopt(withPlan) {
     const updates = {}, clues = [];
     for (const row of el('candidates').children) {
       const [check,select,input] = row.children;
@@ -510,6 +743,9 @@
       updates[key] = text;
     }
     if (!Object.keys(updates).length && !clues.length) return message('chatError','请先勾选要带回的行。');
+    if (withPlan && !people.some(key => updates[key]) && !clues.length)
+      return message('chatError','请至少勾选一条人物、回合或补充线索。只有链接时请用「带回制作台」。');
+    if (withPlan && !canReplacePlan()) return;
     if (updates.url) {
       el('url').value = updates.url;
       setSource(null);
@@ -519,12 +755,19 @@
     if (clues.length) {
       el('clueBox').hidden = false;
       el('clues').readOnly = sampleChat;
-      el('clues').value = [value('clues'), ...clues].filter(Boolean).join(lines);
+      el('clues').value = [...new Set([...value('clues').split(lines), ...clues].filter(Boolean))].join(lines);
     }
+    if (withPlan) {
+      el('planGroup').value = value('groupAlias') || value('planGroup');
+      draftPlan();
+    }
+    el('groupAlias').value = '';
     el('messages').value = '';
+    clearIntake();
     resetReview();
     show('make');
-  };
+    if (withPlan) el('planBox').scrollIntoView({block:'start'});
+  }
 
   function openOrder(order) {
     shown = order;
@@ -570,6 +813,9 @@
       el('caption').checked && '另写一段可分享的短文案，保留悬念，不引用私人对话。',
       value('notes') ? '补充要求：' + value('notes') : false,
       value('clues') ? '群聊线索只供核对和改写，不直接引述：' + lines + value('clues').split(lines).map(s => '> ' + s).join(lines) : false,
+      value('editPlan') ? lines + '## 本场剪辑建议 · 待核原片' + lines
+        + (value('planGroup') ? '> 群简称 · ' + value('planGroup') + lines : '')
+        + value('editPlan').split(lines).map(s => '> ' + s).join(lines) : false,
       '',
       '## 本次止于审稿',
       demo ? '仅作示意，不根据虚构回合编造实拍内容。' : '先验证素材可访问，打不开请提示补原片。看完整回合、听原声，核对人物、队色和时间，冲突处列为待核。按原片时间列出画面、说话人和逐句台词。',

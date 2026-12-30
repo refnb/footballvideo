@@ -1,0 +1,22 @@
+Local OCR resources for the football video workbench
+
+These files are served from the same origin as the page. No application
+scripts, remote model APIs or cloud OCR services are required at install time.
+
+- tesseract.js 6.0.1, npm archive dist/tesseract.min.js and dist/worker.min.js
+  https://registry.npmjs.org/tesseract.js/-/tesseract.js-6.0.1.tgz
+  Apache-2.0. See tesseract.LICENSE.txt and the two min.js.LICENSE.txt files.
+- tesseract.js-core 6.1.2, tesseract-core-lstm.wasm.js
+  https://registry.npmjs.org/tesseract.js-core/-/tesseract.js-core-6.1.2.tgz
+  Apache-2.0. See tesseract-core.LICENSE.txt.
+- Simplified Chinese Tesseract model, 4.0.0_best_int/chi_sim.traineddata.gz
+  https://registry.npmjs.org/@tesseract.js-data/chi_sim/-/chi_sim-1.0.0.tgz
+  This is the model file only, obtained from @tesseract.js-data/chi_sim
+  1.0.0 (npm package by Balearica, marked MIT). The upstream Tesseract
+  language data is distributed under Apache-2.0.
+
+SHA-256 of the unmodified runtime files
+10fff78484067759c43028a02a72d76d0b90eb17302bb23b58a9ec5410bc928b  tesseract.min.js
+38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842  worker.min.js
+775a35df6f2ae100e02609443e6bd5cafcd07983dd6175454ca4a432a7730687  tesseract-core-lstm.wasm.js
+b8a23f10c7de500891eb458a8adc9cc58ab7f242f08b7d149f5e9aea4ad5db7c  chi_sim.traineddata.gz
