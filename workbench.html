@@ -12,14 +12,17 @@
 <style>
 #matchdesk {
   color-scheme:light dark;
-  --bg:light-dark(#eef3f9,#08111f); --paper:light-dark(#fff,#111c2c);
-  --field:light-dark(#f5f8fc,#0b1626); --line:light-dark(#d9e2ef,#293c56);
-  --ink:light-dark(#162844,#e9f2ff); --sub:light-dark(#526782,#a8bad2);
-  --blue:light-dark(#175fbc,#70b7ff); --accent:light-dark(#ecf5ff,#152e4b);
-  --gold:light-dark(#935608,#ffc247); --green:light-dark(#007856,#47dfb0);
+  --bg:#eef3f9; --paper:#fff; --field:#f5f8fc; --line:#d9e2ef;
+  --ink:#162844; --sub:#526782; --blue:#175fbc; --accent:#ecf5ff;
+  --gold:#935608; --green:#007856;
   --round:12px; --space:16px;
   background:var(--bg); color:var(--ink); font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
   padding:clamp(10px,2vw,26px); container-type:inline-size; text-align:left;
+  @media (prefers-color-scheme:dark) {
+    --bg:#08111f; --paper:#111c2c; --field:#0b1626; --line:#293c56;
+    --ink:#e9f2ff; --sub:#a8bad2; --blue:#70b7ff; --accent:#152e4b;
+    --gold:#ffc247; --green:#47dfb0;
+  }
   & * {box-sizing:border-box; min-width:0}
   & [hidden]{display:none!important}
   & h1,& h2,& h3,& p {margin:0; color:inherit; line-height:1.45}
@@ -137,7 +140,7 @@
   }
   @media (pointer:coarse) {
     & button,& .checks label,& .item select{min-height:44px}
-    & input:not([type=checkbox]),& textarea,& select{font-size:16px!important}
+    & input:not([type=checkbox]),& textarea,& label textarea,& select{font-size:16px!important}
   }
 }
 </style>
@@ -301,6 +304,9 @@
 <script>
 (() => {
   const root = document.getElementById('matchdesk');
+  if (location.protocol === 'https:' && location.hostname.endsWith('.ts.net')) {
+    root.querySelector('.mode').textContent = '私网访问 · 素材留在本机';
+  }
   const el = id => root.querySelector('#' + id);
   const all = selector => [...root.querySelectorAll(selector)];
   const value = id => el(id).value.trim();
