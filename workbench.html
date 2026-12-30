@@ -282,7 +282,11 @@
   <section data-page="chat" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">群聊线索</h2><button class="flat" data-back>返回制作台</button></div>
     <div class="soft stack tight">
-      <h3>从微信带入</h3>
+      <div class="split">
+        <h3>从微信带入</h3>
+        <button id="clearChat" aria-describedby="clearChatHint">一键清除草稿</button>
+      </div>
+      <small id="clearChatHint">清除会停止采集，清空群简称和所有未带回的消息。制作台和任务记录会保留。</small>
       <p id="chatGuide">选本回合的截图或录屏，也可以粘贴几条消息。仅在本机识别，不上传。</p>
       <input type="file" id="screenshots" hidden multiple accept="image/png,image/jpeg,image/webp,image/heic,image/heif">
       <input type="file" id="recording" hidden accept="video/*,.mov,.mp4">
@@ -921,6 +925,17 @@
     el('candidates').replaceChildren();
     message('chatError');
   }
+  function clearChatDraft() {
+    clearIntake();
+    el('groupAlias').value = '';
+    el('messages').value = '';
+    resetReview();
+  }
+  el('clearChat').onclick = () => {
+    clearChatDraft();
+    if (!el('changed').hidden) checkSource();
+    message('intakeStatus','已清除群聊草稿，可以重新抓取。');
+  };
   el('messages').oninput = () => { clearIntake(); resetReview(); };
   el('sample').onclick = () => parse(true);
   function parse(example = false) {
@@ -1037,10 +1052,7 @@
       el('planGroup').value = value('groupAlias') || value('planGroup');
       draftPlan();
     }
-    el('groupAlias').value = '';
-    el('messages').value = '';
-    clearIntake();
-    resetReview();
+    clearChatDraft();
     show('make');
     if (withPlan) el('planBox').scrollIntoView({block:'start'});
   }
