@@ -1,0 +1,4 @@
+interface:
+  display_name: "足球球员个人集锦"
+  short_description: "从已打开的比赛和工作台线索定位球员，核对回合并导出个人集锦"
+  default_prompt: "用 $football-player-reel 看我打开的比赛，从工作台选定的主角出发，核对每个回合并剪出个人集锦。"
