@@ -95,6 +95,9 @@
   & .intake button:disabled {opacity:.6;cursor:wait}
   & .intake .primary {padding-inline:12px}
   & #intakeStatus {color:var(--green)}
+  & #windowView {position:relative;width:fit-content;max-width:100%;margin:auto;user-select:none;touch-action:none}
+  & #windowVideo {display:block;max-width:100%;max-height:340px;cursor:crosshair}
+  & #windowCrop {position:absolute;pointer-events:none;border:2px solid #33cdff;background:#0079ff1a}
   & #editPlan {line-height:1.65}
   & .sheet {width:100%;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
   & .record {display:grid;grid-template-columns:40px 1fr 100px 100px auto;gap:10px;align-items:center;overflow-wrap:anywhere;font-size:13px}
@@ -279,16 +282,32 @@
   <section data-page="chat" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">群聊线索</h2><button class="flat" data-back>返回制作台</button></div>
     <div class="soft stack tight">
-      <h3>从 iPhone 微信带入</h3>
-      <p>在指定群截取本回合的讨论，或复制几条消息。截图只在本机识别，工作台不会读取微信历史。</p>
+      <h3>从微信带入</h3>
+      <p id="chatGuide">选本回合的截图或录屏，也可以粘贴几条消息。仅在本机识别，不上传。</p>
       <input type="file" id="screenshots" hidden multiple accept="image/png,image/jpeg,image/webp,image/heic,image/heif">
+      <input type="file" id="recording" hidden accept="video/*,.mov,.mp4">
       <div class="row intake">
+        <button class="primary" id="chooseWindow" hidden>抓取微信群窗口</button>
         <button class="primary" id="chooseShots"><svg class="icon" aria-hidden="true"><use href="#md-file"/></svg>选群聊截图</button>
+        <button id="chooseRecording">选群聊录屏</button>
         <button id="pasteChat">粘贴文字</button>
+      </div>
+      <div id="windowPanel" class="stack tight" hidden>
+        <div id="windowView">
+          <video id="windowVideo" autoplay muted playsinline aria-label="所选群聊窗口预览"></video>
+          <div id="windowCrop" hidden></div>
+        </div>
+        <div id="windowActions" class="row intake">
+          <button id="captureOnce" class="primary">抓当前一屏</button>
+          <button id="captureMore">连续抓取</button>
+          <button id="fullWindow">重选全窗口</button>
+        </div>
+        <button id="finishCapture" class="primary" hidden>结束抓取并识别</button>
       </div>
       <p id="intakeStatus" class="hint" role="status" hidden></p>
       <p id="intakeError" class="warn" role="alert" hidden></p>
-      <small id="intakeTip">可选多张，首次加载约 6 MB。竖屏长图会避开两侧头像。</small>
+      <button id="cancelIntake" hidden>取消本次采集</button>
+      <small id="intakeTip">截图可多选。录屏只录聊天区，每屏停约两秒，慢慢翻页。首次识别加载约 6 MB。</small>
     </div>
     <label>群简称（选填，随剪辑建议带回）<input id="groupAlias" maxlength="40" autocomplete="off" placeholder="例如，周三夜场群"></label>
     <p class="hint">每行一条。先核对号码、姓名和时间，删去无关内容。微信发送时间不一定是视频进度。</p>
@@ -351,6 +370,7 @@
   let sampleChat = false, previousSource = null;
   const history = [];
   function show(page) {
+    if (page !== 'chat' && !el('cancelIntake').hidden) clearIntake();
     el('player').pause();
     all('[data-page]').forEach(section => section.hidden = section.dataset.page !== page);
     all('[data-tab]').forEach(tab => {
@@ -438,6 +458,7 @@
     el('waitText').textContent = text;
   }
   function setSource(next) {
+    if (!el('cancelIntake').hidden) clearIntake();
     leaveDemo();
     message('error');
     const player = el('player');
@@ -487,19 +508,32 @@
   const localOnly = location.protocol === 'file:';
   if (localOnly) {
     el('chooseShots').hidden = true;
-    el('intakeTip').textContent = '选图识别请打开私网工作台。离线时可从照片复制文字，粘贴到下方。';
+    el('chooseRecording').hidden = true;
+    el('chatGuide').textContent = '可直接粘贴群消息。窗口、截图和录屏识别请用「打开电脑工作台」启动，或打开私网工作台。';
+    el('intakeTip').hidden = true;
+  } else if (navigator.mediaDevices?.getDisplayMedia) {
+    el('chooseWindow').hidden = false;
+    el('chooseShots').classList.remove('primary');
+    el('chatGuide').textContent = '先将足球群单独打开，定位到要看的时间，再选这个窗口。仅识别可见消息，不读数据库，不上传。';
   }
   let intakeId = 0;
+  let releaseInput, activeWorker;
   function busy(reading) {
-    for (const id of ['chooseShots','pasteChat','parse','sample','plan','adopt']) el(id).disabled = reading;
+    for (const id of ['chooseWindow','chooseRecording','chooseShots','pasteChat','parse','sample','plan','adopt']) el(id).disabled = reading;
     el('messages').readOnly = reading;
+    el('cancelIntake').hidden = !reading;
   }
   function clearIntake() {
     intakeId++;
+    releaseInput?.();
+    activeWorker?.terminate();
+    releaseInput = activeWorker = null;
     busy(false);
     message('intakeStatus');
     message('intakeError');
   }
+  el('cancelIntake').onclick = clearIntake;
+  window.addEventListener('pagehide', clearIntake);
   function appendChat(text) {
     // Keep the user's row edits and selections when another batch is appended.
     const previousRows = sampleChat ? [] : [...el('candidates').children];
@@ -525,45 +559,54 @@
       if (id === intakeId) busy(false);
     }
   };
+  function frameCanvas(source, desktop = false, crop = [0,0,1,1]) {
+    const w = source.videoWidth || source.naturalWidth;
+    const h = source.videoHeight || source.naturalHeight;
+    const [x,y,width,height] = crop.map((n,i) => n * (i%2 ? h : w));
+    if (!(width > 0 && height > 0)) throw new Error('画面不可用');
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(desktop && w < 900 ? 1.65 : 1, 1350 / width, 3200 / height);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext('2d').drawImage(source,x,y,width,height,0,0,canvas.width,canvas.height);
+    return canvas;
+  }
   async function screenshotCanvas(imageFile) {
     const image = new Image();
     const url = URL.createObjectURL(imageFile);
     try {
       image.src = url;
       await image.decode();
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 1350 / image.width, 3200 / image.height);
-      canvas.width = Math.round(image.width * scale);
-      canvas.height = Math.round(image.height * scale);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const d = pixels.data, stride = canvas.width * 4;
-      let light = 0;
-      for (let i = 0; i < d.length; i += 100) if (d[i+1] > 128) light++;
-      const dark = light < d.length / 200;
-      // In dark mode incoming messages use light type, outgoing green bubbles use dark type.
-      for (let row = 0; row < d.length; row += stride) {
-        const end = row + stride;
-        let left = end, right = row;
-        if (dark) for (let i = row; i < end; i += 4) {
-          if (d[i+1] - Math.max(d[i], d[i+2]) > 26) { left = Math.min(left,i); right = i; }
-        }
-        for (let i = row; i < end; i += 4) {
-          const luminance = (d[i] + 2*d[i+1] + d[i+2]) / 4;
-          const ink = !dark ? luminance < 125 : i >= left && i <= right ? luminance < 78 : luminance > 130;
-          d[i] = d[i+1] = d[i+2] = ink ? 0 : 255;
-        }
-      }
-      ctx.putImageData(pixels, 0, 0);
-      if (canvas.height > canvas.width * 1.4) {
-        const margin = Math.round(canvas.width * .135);
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0,0,margin,canvas.height);
-        ctx.fillRect(canvas.width-margin,0,margin,canvas.height);
-      }
-      return canvas;
+      return frameCanvas(image);
     } finally { URL.revokeObjectURL(url); }
+  }
+  function prepareText(canvas, maskSides) {
+    const ctx = canvas.getContext('2d');
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = pixels.data, stride = canvas.width * 4;
+    let light = 0;
+    for (let i = 0; i < d.length; i += 100) if (d[i+1] > 128) light++;
+    const dark = light < d.length / 200;
+    // In dark mode incoming messages use light type, outgoing green bubbles use dark type.
+    for (let row = 0; row < d.length; row += stride) {
+      const end = row + stride;
+      let left = end, right = row;
+      if (dark) for (let i = row; i < end; i += 4) {
+        if (d[i+1] - Math.max(d[i], d[i+2]) > 26) { left = Math.min(left,i); right = i; }
+      }
+      for (let i = row; i < end; i += 4) {
+        const luminance = (d[i] + 2*d[i+1] + d[i+2]) / 4;
+        const ink = !dark ? luminance < 125 : i >= left && i <= right ? luminance < 78 : luminance > 130;
+        d[i] = d[i+1] = d[i+2] = ink ? 0 : 255;
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    if (maskSides && canvas.height > canvas.width * 1.4) {
+      const margin = Math.round(canvas.width * .135);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,margin,canvas.height);
+      ctx.fillRect(canvas.width-margin,0,margin,canvas.height);
+    }
   }
   function withTimeout(task) {
     let timeout;
@@ -571,16 +614,48 @@
     return Promise.race([task,limit]).finally(() => clearTimeout(timeout));
   }
   el('chooseShots').onclick = () => el('screenshots').click();
-  el('screenshots').onchange = async () => {
+  el('screenshots').onchange = () => {
     const photos = [...el('screenshots').files];
     el('screenshots').value = '';
     if (!photos.length || localOnly) return;
     clearIntake();
+    readBatch(photos, '截图', screenshotCanvas);
+  };
+
+  // Drop repeated lines only between consecutive views of the same conversation.
+  function freshLines(text, previous) {
+    const rows = text.split(lines).map(s => s.trim()).filter(Boolean);
+    const seen = new Set(previous);
+    previous.length = 0;
+    return rows.filter(row => {
+      const key = row.replace(/\s/g,'');
+      previous.push(key);
+      return !seen.has(key);
+    }).join(lines);
+  }
+
+  // Compare small previews before OCR so scroll transitions and static screens cost less.
+  function thumbnail(source) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(source,0,0,canvas.width,canvas.height);
+    return ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  }
+  function changedFrame(a,b,tolerance = 0) {
+    if (!a) return true;
+    let changed = 0;
+    for (let i = 1; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) > 22 && ++changed > tolerance) return true;
+    }
+    return false;
+  }
+
+  async function readBatch(items, kind, decode, note = '') {
     const id = intakeId;
-    const fallback = '可在 iPhone「照片」中用实况文本复制消息，再粘贴到这里。';
     const base = new URL('/ocr/', location.href).href;
-    const results = [];
-    let worker;
+    const results = [], previous = [];
+    let worker, failed = 0;
     busy(true);
     message('intakeStatus','正在加载本机识别工具…');
     try {
@@ -592,21 +667,34 @@
         document.head.append(script);
       }));
       if (id !== intakeId) return;
-      worker = await withTimeout(window.Tesseract.createWorker('chi_sim', 1, {
+      const loading = window.Tesseract.createWorker('chi_sim', 1, {
         workerPath:base + 'worker.min.js', workerBlobURL:false, corePath:base + 'tesseract-core-lstm.wasm.js',
         langPath:base.slice(0,-1), cacheMethod:'none', gzip:true, errorHandler:() => {}
-      }));
+      });
+      try { worker = await withTimeout(loading); }
+      catch (error) {
+        loading.then(w => w.terminate(), () => {});
+        throw error;
+      }
+      if (id !== intakeId) return worker.terminate();
+      activeWorker = worker;
       await withTimeout(worker.setParameters({tessedit_pageseg_mode:'6'}));
-      for (const [index,photo] of photos.entries()) {
+      for (const [index,item] of items.entries()) {
         if (id !== intakeId) return;
-        message('intakeStatus','正在本机识别第 ' + (index+1) + ' / ' + photos.length + ' 张…');
+        message('intakeStatus','正在本机识别' + kind + ' ' + (index+1) + ' / ' + items.length + '…');
         let canvas;
         try {
-          canvas = await screenshotCanvas(photo);
+          canvas = await withTimeout(decode(item));
+          if (id !== intakeId) return;
+          if (!canvas) continue;
+          prepareText(canvas,kind !== '窗口');
           const {data} = await withTimeout(worker.recognize(canvas));
           const text = data.text.replace(/([\u3400-\u9fff]) +/g,'$1').replace(/ +(?=[\u3400-\u9fff，。！？：:])/g,'').trim();
-          if (text) results.push(text);
+          if (!text) { failed++; continue; }
+          const part = kind === '截图' ? text : freshLines(text,previous);
+          if (part) results.push(part);
         } catch {
+          failed++;
           if (canvas) break;
         } finally {
           if (canvas) canvas.width = canvas.height = 0;
@@ -614,15 +702,203 @@
       }
       if (id !== intakeId) return;
       if (results.length) appendChat(results.join(lines));
-      message('intakeStatus',results.length ? '已识别 ' + results.length + ' 张。请核对下方文字，勾选要用的行。' : '');
-      if (results.length < photos.length) message('intakeError',(results.length ? '部分截图未能识别。' : '未能识别截图。') + fallback);
+      const count = kind === '截图' ? ' ' + results.length + ' 张' : kind + '中的 ' + results.join(lines).split(lines).length + ' 行';
+      message('intakeStatus',results.length ? '已识别' + count + '。请核对下方文字，勾选要用的行。' + note : '');
+      if (failed || !results.length) message('intakeError',(results.length ? '部分画面无法识别。' : '未能识别文字。') + '请换用清晰截图或粘贴原文。');
     } catch {
       if (id !== intakeId) return;
       message('intakeStatus');
-      message('intakeError','识别工具未能加载，请检查私网连接。' + fallback);
+      message('intakeError','识别工具未能加载，请检查工作台连接，或直接粘贴文字。');
     } finally {
-      if (id === intakeId) busy(false);
-      if (worker) worker.terminate();
+      if (id === intakeId) {
+        activeWorker?.terminate();
+        activeWorker = null;
+        busy(false);
+      }
+    }
+  }
+
+  // Seek through the selected chat recording independently of the match player.
+  function mediaReady(video, event, load) {
+    return withTimeout(new Promise((resolve,reject) => {
+      video.addEventListener(event,resolve,{once:true});
+      video.onerror = reject;
+      load();
+    }));
+  }
+  el('chooseRecording').onclick = () => el('recording').click();
+  el('recording').onchange = async () => {
+    const clip = el('recording').files[0];
+    el('recording').value = '';
+    if (!clip || localOnly) return;
+    clearIntake();
+    const id = intakeId;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    const url = URL.createObjectURL(clip);
+    releaseInput = () => {
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+    };
+    busy(true);
+    message('intakeStatus','正在本机读取录屏…');
+    try {
+      await mediaReady(video,'loadedmetadata',() => { video.src = url; });
+      if (id !== intakeId) return;
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0 || !video.videoWidth) throw new Error();
+      const requested = Math.ceil(duration / 1.3);
+      const count = Math.min(24,requested);
+      const times = Array.from({length:count},(_,i) => count === 1 ? duration/2 :
+        0.3 + (duration-0.6)*i/(count-1));
+      let previous;
+      const seek = time => mediaReady(video,'seeked',() => { video.currentTime = time; });
+      await readBatch(times, '录屏', async time => {
+        await seek(time);
+        const frame = thumbnail(video);
+        if (!changedFrame(previous,frame)) return;
+        if (time !== times[0] && time !== times[times.length-1]) {
+          await seek(time + .18);
+          if (changedFrame(frame,thumbnail(video),50)) return;
+        }
+        previous = frame;
+        return frameCanvas(video);
+      },requested > count ? '长录屏仅采样 24 处，可能漏字，可分段补录。' : '录屏按帧抽取，快速滚动可能漏字。');
+    } catch {
+      if (id === intakeId) {
+        message('intakeStatus');
+        message('intakeError','浏览器无法读取这段录屏，请改用兼容的 MP4 或群聊截图。');
+      }
+    } finally {
+      if (id === intakeId) {
+        releaseInput();
+        releaseInput = null;
+        busy(false);
+      }
+    }
+  };
+
+  // Capture only a browser-confirmed window, after the user checks its preview.
+  const windowVideo = el('windowVideo');
+  let crop, drag;
+  function resetCrop() {
+    drag = crop = null;
+    el('windowCrop').hidden = true;
+  }
+  el('fullWindow').onclick = resetCrop;
+  function windowPoint(event) {
+    const rect = windowVideo.getBoundingClientRect();
+    const unit = v => Math.min(1,Math.max(0,v));
+    return [unit((event.clientX-rect.left)/rect.width), unit((event.clientY-rect.top)/rect.height)];
+  }
+  windowVideo.onpointerdown = event => {
+    if (el('windowActions').hidden) return;
+    windowVideo.setPointerCapture(event.pointerId);
+    drag = windowPoint(event);
+  };
+  windowVideo.onpointermove = event => {
+    if (!drag) return;
+    const [x,y] = windowPoint(event);
+    crop = [Math.min(x,drag[0]),Math.min(y,drag[1]),Math.abs(x-drag[0]),Math.abs(y-drag[1])];
+    const rect = el('windowCrop');
+    rect.hidden = false;
+    ['left','top','width','height'].forEach((key,i) => rect.style[key] = crop[i]*100 + '%');
+  };
+  windowVideo.onlostpointercapture = () => { drag = null; };
+  el('chooseWindow').onclick = async () => {
+    clearIntake();
+    const id = intakeId;
+    busy(true);
+    message('intakeStatus','请在浏览器里选择单独打开的微信群窗口。');
+    let stream, timer, interval, previous, started = false;
+    const frames = [];
+    function close() {
+      clearTimeout(timer);
+      clearInterval(interval);
+      stream?.getTracks().forEach(t => t.stop());
+      windowVideo.srcObject = null;
+      el('windowPanel').hidden = true;
+      el('captureOnce').onclick = el('captureMore').onclick = el('finishCapture').onclick = null;
+      resetCrop();
+    }
+    releaseInput = close;
+    function finish(reason = '') {
+      if (id !== intakeId || releaseInput !== close) return;
+      close();
+      releaseInput = null;
+      if (frames.length) {
+        readBatch(frames, '窗口', async frame => screenshotCanvas(await frame),reason);
+      } else {
+        clearIntake();
+        message('intakeStatus',reason || '已停止共享，未读取消息。');
+      }
+    }
+    function capture() {
+      if (id !== intakeId || releaseInput !== close) return;
+      if (windowVideo.readyState < 2) return finish('窗口画面已中断。');
+      let frame;
+      try {
+        frame = frameCanvas(windowVideo,true,crop || undefined);
+        const thumb = thumbnail(frame);
+        if (!changedFrame(previous,thumb)) return;
+        previous = thumb;
+        frames.push(new Promise(resolve => frame.toBlob(resolve)));
+      } catch {
+        return finish('无法读取窗口，请检查共享画面。');
+      } finally {
+        if (frame) frame.width = frame.height = 0;
+      }
+      message('intakeStatus','已采集 ' + frames.length + ' 屏。慢慢翻页，每屏停约两秒，完成后点「结束抓取并识别」。');
+      if (frames.length === 20) finish('已达到本次 20 屏上限。');
+    }
+    function start(multiple) {
+      if (crop && (crop[2]*windowVideo.videoWidth < 50 || crop[3]*windowVideo.videoHeight < 20))
+        return message('intakeError','选区太小，请重新拖选，或点「重选全窗口」。');
+      message('intakeError');
+      started = true;
+      clearTimeout(timer);
+      el('windowActions').hidden = true;
+      el('finishCapture').hidden = false;
+      if (multiple) {
+        interval = setInterval(capture,1500);
+        timer = setTimeout(() => finish('本次抓取已结束。'),30000);
+      }
+      capture();
+      if (!multiple) finish();
+    }
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video:{displaySurface:'window'},audio:false,monitorTypeSurfaces:'exclude',
+        selfBrowserSurface:'exclude',surfaceSwitching:'exclude'
+      });
+      if (id !== intakeId) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      const [track] = stream.getVideoTracks();
+      if (stream.getTracks().length !== 1 || track?.getSettings().displaySurface !== 'window') {
+        clearIntake();
+        message('intakeError','只接受单独的窗口。请用 Chrome 或 Edge 选择「窗口」中的目标群，不选整屏或标签页。');
+        return;
+      }
+      track.onended = () => finish(started ? '窗口共享已停止。' : '');
+      timer = setTimeout(() => finish('预览超时，共享已关闭。'),60000);
+      windowVideo.srcObject = stream;
+      await windowVideo.play();
+      if (id !== intakeId || releaseInput !== close) return;
+      el('windowPanel').hidden = el('windowActions').hidden = false;
+      el('finishCapture').hidden = true;
+      message('intakeStatus','确认是目标群，可在预览上拖框只选消息区。连续抓取最多 30 秒，期间不要切换聊天。');
+      el('captureOnce').onclick = () => start(false);
+      el('captureMore').onclick = () => start(true);
+      el('finishCapture').onclick = () => finish();
+    } catch {
+      if (id !== intakeId || releaseInput !== close) return;
+      clearIntake();
+      message('intakeError','未能共享窗口。可以重新选择，或直接选截图、录屏或粘贴文字。');
     }
   };
 
@@ -631,7 +907,7 @@
     const link = line.match(/https?:\/\/[^\s，。！？、）]+/i);
     if (link) return ['url',link[0]];
     const content = line.replace(/^\[?\d{1,2}:\d{2}\]?\s+(?=[^：:]{1,16}[：:])/,'');
-    const role = content.match(/^(?:[^：:]{1,16}[：:]\s*)?(主角|防守人?|接应|其他|时间|回合|关键回合)\s*[:：]\s*(.+)$/);
+    const role = content.match(/^(?:[^：:]{1,16}[：:]\s*)?(主角|防守人?|接应|其他|时间|回合|关键回合)\s*[:：;；]\s*(.+)$/);
     if (role) {
       const kind = {主角:'hero',防守:'defender',防守人:'defender',接应:'partner',其他:'partner'};
       return [kind[role[1]] || 'moment',role[2].trim()];
