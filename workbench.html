@@ -108,6 +108,11 @@
   & .tight {gap:9px}
   & [data-page=reel] {width:100%;max-width:760px;margin:auto}
   & .reelTimes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  & .reelTimes p {grid-column:1/-1}
+  & #reelChoose {flex:none}
+  & #reelSource {flex:1 1 145px}
+  & #reelActions {gap:6px}
+  & #reelActions button {font-size:13px;padding:6px 10px}
   @container (max-width:870px) {
     & .pick {gap:6px;padding:11px 8px}
     & .pick .icon {width:17px;height:17px}
@@ -334,8 +339,12 @@
   <section data-page="reel" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">个人集锦</h2><button class="flat" data-back>返回制作台</button></div>
     <div class="soft stack tight">
-      <h3 id="reelSource"></h3>
-      <p id="reelGuide"></p>
+      <div class="split">
+        <h3 id="reelSource"></h3>
+        <button id="reelChoose"><svg class="icon" aria-hidden="true"><use href="#md-file"/></svg>选择本地原片</button>
+      </div>
+      <p id="reelGuide" aria-live="polite"></p>
+      <button id="reelReview" hidden>已换素材，回制作台核对本场信息</button>
     </div>
     <div class="three">
       <label>球衣颜色<input id="reelColor" placeholder="例如，深蓝" maxlength="24"></label>
@@ -344,11 +353,20 @@
     </div>
     <div class="stack tight">
       <h3>要剪哪一段</h3>
-      <div class="reelTimes">
+      <div class="seg" role="group" aria-label="时间基准">
+        <button id="progressMode" aria-pressed="true">播放器进度</button>
+        <button id="fieldMode" aria-pressed="false">现场时钟</button>
+      </div>
+      <div class="reelTimes" id="reelProgress">
         <label>开始时间<input id="reelFrom" placeholder="00:00" autocomplete="off"></label>
         <label>结束时间<input id="reelTo" placeholder="视频结尾" autocomplete="off"></label>
+        <p class="hint">按视频进度填，例如 12:30 或 1:05:20。两项留空看全场。</p>
       </div>
-      <p class="hint">填播放器进度，例如 12:30 或 1:05:20。两项留空看全场。</p>
+      <div class="reelTimes" id="reelField" hidden>
+        <label>现场开始<input id="fieldFrom" placeholder="15:40" autocomplete="off"></label>
+        <label>现场结束<input id="fieldTo" placeholder="15:45" autocomplete="off"></label>
+        <p class="hint">按画面左下角的时钟填，例如 15:40 或 15:40:08。剪辑前会核对原片进度。</p>
+      </div>
     </div>
     <label>剧本风格
       <select id="reelStyle">
@@ -361,10 +379,16 @@
         <option value="natural">纯现场 · 原声无旁白</option>
       </select>
     </label>
-    <label>重点动作或画面位置（选填）<textarea id="reelFocus" rows="2" placeholder="例如，重点看地面传球和出球后的跑位"></textarea></label>
+    <div class="stack tight">
+      <label for="reelFocus">重点动作或画面位置（选填）</label>
+      <div class="row" id="reelActions" role="group" aria-label="添加重点动作">
+        <button>接球</button><button>拿球</button><button>传球</button><button>抢断</button><button>射门</button>
+      </div>
+      <textarea id="reelFocus" rows="2" placeholder="点上方动作添加，也可以直接写要求"></textarea>
+    </div>
     <div class="warn" id="reelError" role="alert" hidden></div>
     <button class="primary" id="buildReel">生成集锦剧本　→</button>
-    <p class="hint">剧本保存在本页任务记录。生成后请保持剧本和比赛页面打开，供 Codex 直接查看。</p>
+    <p class="hint">剧本暂存在本页任务记录。可另存，或保留页面交给 Codex 核对原片并剪辑。</p>
   </section>
   <section data-page="library" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">技能库</h2><button class="flat" data-back>返回制作台</button></div>
@@ -472,7 +496,7 @@
     el('demo').style.display = 'none';
   }
   const perMatch = [...people, 'clues', 'notes', 'editPlan', 'planGroup', 'messages', 'groupAlias',
-    'reelColor','reelNumber','reelName','reelFrom','reelTo','reelFocus','reelStyle'];
+    'reelColor','reelNumber','reelName','reelFrom','reelTo','fieldFrom','fieldTo','reelFocus','reelStyle'];
   function checkSource() {
     const current = file || value('url');
     const changed = current && previousSource && current !== previousSource &&
@@ -488,6 +512,7 @@
   };
   el('clearFields').onclick = () => {
     perMatch.forEach(id => el(id).value = '');
+    setReelClock(false);
     dropPlan();
     resetReview();
     clearIntake();
@@ -525,7 +550,10 @@
   el('choose').onclick = () => el('file').click();
   el('file').onchange = () => {
     const selected = el('file').files[0];
-    if (selected) setSource(selected);
+    if (selected) {
+      setSource(selected);
+      if (!el('buildReel').closest('section').hidden) openReel();
+    }
     el('file').value = '';
   };
   el('url').oninput = () => {
@@ -534,8 +562,12 @@
   };
   el('url').onchange = checkSource;
   el('player').onerror = () => {
-    if (file) pending('浏览器无法预览此文件，请检查文件或更换格式。');
+    if (file) {
+      pending('浏览器无法预览此文件，请检查文件或更换格式。');
+      updateReelSource();
+    }
   };
+  el('player').onloadedmetadata = updateReelSource;
   people.forEach(id => el(id).oninput = () => {
     if (demo) el('sourceNote').textContent = '虚构球场仅作示意，制作单使用下方填写的信息。';
   });
@@ -1098,16 +1130,51 @@
   function reelSource() {
     if (file) return file.name;
     const link = value('url').split(/\s/)[0];
-    return validUrl(link) ? new URL(link).hostname : '浏览器中已打开的比赛';
+    return validUrl(link) ? new URL(link).hostname : '待选择比赛原片';
+  }
+  function updateReelSource() {
+    const player = el('player');
+    el('reelSource').textContent = reelSource();
+    el('reelChoose').lastChild.textContent = file ? '更换原片' : '选择本地原片';
+    el('reelReview').hidden = el('changed').hidden;
+    let guide = '可先写剧本，剪辑时使用电脑上下载好的原片。';
+    if (file) {
+      guide = '正在读取原片信息…';
+      if (player.error) guide = '浏览器无法预览，画质和时长需在本机核对。';
+      else if (player.currentSrc === preview && player.videoWidth && Number.isFinite(player.duration)) {
+        const t = Math.floor(player.duration);
+        const pad = n => String(n).padStart(2,'0');
+        guide = player.videoWidth + ' × ' + player.videoHeight + ' · 时长 ' +
+          [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(pad).join(':') + ' · 仅在本机预览';
+      }
+    }
+    el('reelGuide').textContent = (!demo && value('clues') ? '已带入本场群聊线索。' : '') + guide;
   }
   function openReel() {
     if (!demo && !value('reelName')) el('reelName').value = value('hero');
-    el('reelSource').textContent = reelSource();
-    el('reelGuide').textContent = (!demo && value('clues') ? '已带入本场群聊线索。' : '') +
-      '先确认球衣和号码，再按指定时间找回合。无需重复粘贴网盘链接。';
+    updateReelSource();
     message('reelError');
     show('reel');
   }
+  el('reelChoose').onclick = () => el('file').click();
+  el('reelReview').onclick = () => {
+    show('make');
+    el('changed').scrollIntoView({block:'center'});
+  };
+  function setReelClock(field) {
+    el('reelProgress').hidden = field;
+    el('reelField').hidden = !field;
+    el('progressMode').setAttribute('aria-pressed',!field);
+    el('fieldMode').setAttribute('aria-pressed',field);
+    message('reelError');
+  }
+  el('progressMode').onclick = () => setReelClock(false);
+  el('fieldMode').onclick = () => setReelClock(true);
+  all('#reelActions button').forEach(button => button.onclick = () => {
+    const focus = value('reelFocus');
+    if (!focus.split(/[、，,\s]+/).includes(button.textContent))
+      el('reelFocus').value = (focus ? focus + '、' : '') + button.textContent;
+  });
   el('openReel').onclick = openReel;
   if (location.hash === '#reel') openReel();
   window.addEventListener('hashchange', () => { if (location.hash === '#reel') openReel(); });
@@ -1158,32 +1225,50 @@
     const error = text => message('reelError',text);
     const name = value('reelName'), color = value('reelColor'), number = value('reelNumber');
     if (!name || !color || !/^\d{1,3}$/.test(number)) return error('请填球衣颜色、1 至 3 位数字号码和姓名。');
-    const start = value('reelFrom') || '00:00', end = value('reelTo');
-    const from = reelTime(start), to = end ? reelTime(end) : Infinity;
-    if (!Number.isSafeInteger(from) || (end && !Number.isSafeInteger(to))) return error('请按 12:30 或 1:05:20 填写播放器时间。');
-    if (to <= from) return error('结束时间需要晚于开始时间。');
-    if (file && Number.isFinite(el('player').duration) && (from >= el('player').duration || (end && to > Math.ceil(el('player').duration))))
-      return error('时间超出本地视频时长，请核对播放器进度。');
     if (checkSource()) return error('素材已更换，请先返回制作台核对是否沿用本场信息。');
+    let range;
+    if (!el('reelField').hidden) {
+      const start = value('fieldFrom'), end = value('fieldTo');
+      const clock = /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+      if (!clock.test(start) || !clock.test(end)) return error('请填完整的现场起止时间，例如 15:40 到 15:45:30。');
+      const seconds = t => reelTime(t.length <= 5 ? t + ':00' : t);
+      if (seconds(end) <= seconds(start)) return error('请填写同一天的现场时间，结束时间要晚于开始时间。');
+      range = '现场时钟　' + start + ' — ' + end + '（画面左下角，剪前核对原片进度）';
+    } else {
+      const start = value('reelFrom') || '00:00', end = value('reelTo');
+      const from = reelTime(start), to = end ? reelTime(end) : Infinity;
+      if (!Number.isSafeInteger(from) || (end && !Number.isSafeInteger(to))) return error('请按 12:30 或 1:05:20 填写播放器时间。');
+      if (to <= from) return error('结束时间需要晚于开始时间。');
+      const player = el('player');
+      if (file && !player.error && (player.currentSrc !== preview || !player.readyState)) return error('正在读取原片时长，请稍后再生成。');
+      if (file && Number.isFinite(player.duration) && (from >= player.duration || (end && to > Math.ceil(player.duration))))
+        return error('时间超出本地视频时长，请核对播放器进度。');
+      range = '播放器范围　' + start + ' — ' + (end || '视频结尾');
+    }
     const target = color + ' ' + number + ' 号 · ' + name;
     const focus = value('reelFocus') || (demo ? '' : value('notes'));
     const cues = focus || (demo ? '' : value('clues') + ' ' + value('moment'));
+    const receiving = /接球|拿球|停球|处理球/.test(cues);
     const passing = /传|接应|出球|直塞|回做/.test(cues);
     const defending = /防守|拦截|抢断|封堵/.test(cues);
     const shot = /射|打门|进球/.test(cues);
-    const action = passing ? '接球前的观察、出球线路和传完后的跑位' : defending ? '启动、封线和队友补位'
+    const action = receiving ? '来球路线、第一脚处理和随后出球或护球的结果'
+      : passing ? '接球前的观察、出球线路和传完后的跑位' : defending ? '启动、封线和队友补位'
       : shot ? '起脚前的调整、球路和门前结果' : '启动、触球和下一次跑位';
-    const hook = passing ? '球传出去了，镜头先别走。' + name + '下一步去哪儿？'
+    const hook = receiving ? '球还没到，先看' + name + '。这一脚，他准备往哪儿停？'
+      : passing ? '球传出去了，镜头先别走。' + name + '下一步去哪儿？'
       : defending ? '盯住' + number + '号，看他先动，还是球先到？'
       : shot ? '先别看球门。看' + name + '起脚前这一步。' : '今天换个看法，先不追球。盯住' + number + '号，' + name + '。';
-    const call = passing ? '先看接球队友，再看传球的人。' : defending ? '看他和球门之间，还留了多少空间。'
+    const call = receiving ? '盯住第一脚。是顺势带走，还是直接做给队友？'
+      : passing ? '先看接球队友，再看传球的人。' : defending ? '看他和球门之间，还留了多少空间。'
       : shot ? '这一脚，咱们听现场。' : '球在这边，他下一步往哪儿跑？';
-    const ending = passing ? '切到接应者第一次触球，再回到同一全景看传球人的下一步。'
+    const ending = receiving ? '留到下一脚的落点，回看接球前的站位。'
+      : passing ? '切到接应者第一次触球，再回到同一全景看传球人的下一步。'
       : '挑最清楚的一次动作，回放启动前一拍，切回原速交代结果。';
     const style = el('reelStyle');
     const text = [
       '# 个人集锦 · ' + name, '', '主角　' + target, '比赛　' + reelSource(),
-      '播放器范围　' + start + ' — ' + (end || '视频结尾'),
+      range,
       '重点　' + (focus || action), '风格　' + style.selectedOptions[0].textContent, '',
       ...reelScenes(style.value,name,number,action,hook,call,ending), '',
       '待核剧本 · 仅在指定范围内选片。以原片为准，遮挡、换人或号码不清的回合先留待核对。'
@@ -1195,7 +1280,7 @@
   function openOrder(order) {
     shown = order;
     el('orderTitle').textContent = (order.reel ? '集锦剧本 ' : '制作单 ') + order.no + ' · ' + (order.reel ? order.team : order.name);
-    el('orderHint').textContent = order.reel ? '剧本已生成。请保持本页和比赛视频打开，供 Codex 核对后剪辑。本页不会自动上传或导出视频。' : orderHint;
+    el('orderHint').textContent = order.reel ? '剧本已生成。原片下载好后，保留本页并告诉 Codex「按这份剧本开剪」。本页不会自动上传或导出视频。' : orderHint;
     el('orderBack').textContent = order.reel ? '返回修改集锦' : '返回制作台修改';
     el('orderBack').onclick = order.reel ? openReel : () => show('make');
     el('sheet').textContent = order.text;
