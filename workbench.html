@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; worker-src 'self'; img-src blob:; media-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; worker-src 'self'; img-src blob:; connect-src 'self'; media-src blob: 'self'; base-uri 'none'; form-action 'none'">
 <title>足球视频工作台 · 设计预览</title>
 <style>body{margin:0;background:#08111f} @media(prefers-color-scheme:light){body{background:#eef3f9}}</style>
 </head>
@@ -113,6 +113,23 @@
   & #reelSource {flex:1 1 145px}
   & #reelActions {gap:6px}
   & #reelActions button {font-size:13px;padding:6px 10px}
+  & #production button:disabled,& #jobs button:disabled {opacity:.65;cursor:wait}
+  & #production .primary {flex:1 1 150px}
+  & #jobs {overflow-wrap:anywhere}
+  & .job {border-top:1px solid var(--line);padding-top:12px}
+  & .job summary {cursor:pointer;list-style:none}
+  & .job summary::-webkit-details-marker {display:none}
+  & .job summary:focus-visible {outline:2px solid var(--blue);outline-offset:4px}
+  & .job summary span {font-size:13px;color:var(--blue)}
+  & .job summary span::after {content:"  ▾"}
+  & .job[open] summary span::after {content:"  ▴"}
+  & .job[data-state=done] summary span {color:var(--green)}
+  & .job[data-state=failed] summary span,& .job[data-state=review] summary span {color:var(--gold)}
+  & .job .body {margin-top:10px}
+  & .job progress {width:100%;accent-color:var(--blue);height:10px}
+  & .job video {display:block;border-radius:8px;width:100%;max-height:58vh;background:#08111f}
+  & .job a {color:var(--blue);border:1px solid var(--line);border-radius:8px;padding:9px 12px;text-decoration:none;font-weight:600}
+  & .job a:first-child {background:#2267d3;color:white;border-color:#2267d3}
   @container (max-width:870px) {
     & .pick {gap:6px;padding:11px 8px}
     & .pick .icon {width:17px;height:17px}
@@ -387,8 +404,19 @@
       <textarea id="reelFocus" rows="2" placeholder="点上方动作添加，也可以直接写要求"></textarea>
     </div>
     <div class="warn" id="reelError" role="alert" hidden></div>
+    <div id="production" class="stack tight rule" hidden>
+      <div class="split"><h3>制作方式</h3><button class="flat" id="viewJobs">查看制作进度 ↗</button></div>
+      <div class="seg" role="group" aria-label="制作方式">
+        <button id="jobAuto" aria-pressed="true">自动找回合</button>
+        <button id="jobDirect" aria-pressed="false">按指定时段直接剪</button>
+      </div>
+      <p class="hint" id="modeHint"></p>
+      <p class="hint" id="voiceHint"></p>
+      <button class="primary" id="startReel">一键开始制作</button>
+      <p class="hint">原片与成片保留在电脑。请保持电脑和本机服务运行，稍后可在「任务记录」取片。</p>
+    </div>
     <button class="primary" id="buildReel">生成集锦剧本　→</button>
-    <p class="hint">剧本暂存在本页任务记录。可另存，或保留页面交给 Codex 核对原片并剪辑。</p>
+    <p class="hint" id="draftHint">剧本暂存在本页任务记录。可另存，或保留页面交给 Codex 核对原片并剪辑。</p>
   </section>
   <section data-page="library" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">技能库</h2><button class="flat" data-back>返回制作台</button></div>
@@ -398,9 +426,46 @@
   </section>
   <section data-page="history" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">任务记录</h2><button class="flat" data-back>返回制作台</button></div>
-    <p class="hint">只保留当前页面生成的制作单，刷新即清空。需要留存时请在单内另存。</p>
+    <div id="jobPanel" class="stack" hidden>
+      <div class="split"><h3>本机制作</h3><div class="row"><button class="flat" id="refreshJobs">刷新进度</button><button id="newJob">个人集锦 ↗</button></div></div>
+      <p class="warn" id="jobsError" role="alert" hidden></p>
+      <p class="soft" id="jobsEmpty">暂无制作任务。下单后可在这里查看进度和取片。</p>
+      <div class="stack" id="jobs"></div>
+      <h3 class="rule">本页草稿</h3>
+    </div>
+    <p class="hint">本页生成的制作单和剧本刷新后清空。需要留存时请在单内另存。</p>
     <div id="records" class="stack"><p class="soft">暂无制作单。可先在制作台用示例走一遍。</p></div>
   </section>
+  <template id="jobCard">
+    <details class="job">
+      <summary class="stack tight">
+        <div class="split"><strong></strong><span></span></div>
+        <p class="hint"></p>
+        <progress max="100" aria-label="本机制作进度"></progress>
+      </summary>
+      <div class="body stack tight">
+        <p class="sub"></p>
+        <p class="soft" role="status"></p>
+        <div class="output stack tight"></div>
+        <p class="warn" role="alert" hidden></p>
+      </div>
+    </details>
+  </template>
+  <template id="jobReview">
+    <div class="stack tight">
+      <button class="retry">重试制作</button>
+      <div class="manual stack tight">
+        <h3>自己指定已确认的回合</h3>
+        <video controls playsinline preload="none"></video>
+        <p class="hint"></p>
+        <label>播放器切点，每行一段
+          <textarea rows="3" placeholder="01:32.5 - 01:40&#10;02:15 - 02:23"></textarea>
+        </label>
+        <div class="row"><button class="markIn">标记开始</button><button class="markOut">标记结束</button></div>
+        <button class="primary">确认切点并制作</button>
+      </div>
+    </div>
+  </template>
   <section data-page="order" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle" id="orderTitle"></h2><button class="flat" id="orderBack" data-back>返回制作台修改</button></div>
     <p class="hint" id="orderHint">未提交。请核对内容，再将制作单和能访问的原片一起交给 Codex。</p>
@@ -422,6 +487,7 @@
   const all = selector => [...root.querySelectorAll(selector)];
   const value = id => el(id).value.trim();
   const lines = String.fromCharCode(10);
+  const localDesk = location.protocol === 'http:' && location.hostname === '127.0.0.1';
   const skills = [
     {name:'高光解说', icon:'mic', tag:'悬念与回放', focus:'找一个反常细节开场，在关键触球时留出现场声，回放时再揭晓。', example:'“人还在往左看，球怎么先从右边走了？”'},
     {name:'防守复盘', icon:'shield', tag:'站位与封线', focus:'从防守人视角核对站位、启动与补位，标出还来得及改变选择的那一帧。', example:'“先停在出脚前。5 号往前一步能封住球，身后的接应谁管？”'},
@@ -437,6 +503,13 @@
   function show(page) {
     if (page !== 'chat' && !el('cancelIntake').hidden) clearIntake();
     el('player').pause();
+    all('#jobs video').forEach(v => v.pause());
+    if (localDesk && page === 'history') {
+      if (location.hash !== '#jobs') window.history.replaceState(null,'','#jobs');
+      refreshJobs();
+    }
+    if (localDesk && page !== 'history' && location.hash === '#jobs')
+      window.history.replaceState(null,'',page === 'reel' ? '#reel' : location.pathname);
     all('[data-page]').forEach(section => section.hidden = section.dataset.page !== page);
     all('[data-tab]').forEach(tab => {
       if (tab.dataset.tab === (page === 'order' ? 'history' : page === 'reel' ? 'make' : page)) tab.setAttribute('aria-current','page');
@@ -1221,18 +1294,20 @@
           '','03　收尾 · 回答开场',ending,'保留结果后一秒现场声，再落姓名字幕。'];
     }
   }
-  el('buildReel').onclick = () => {
+  function readReel() {
     const error = text => message('reelError',text);
     const name = value('reelName'), color = value('reelColor'), number = value('reelNumber');
     if (!name || !color || !/^\d{1,3}$/.test(number)) return error('请填球衣颜色、1 至 3 位数字号码和姓名。');
     if (checkSource()) return error('素材已更换，请先返回制作台核对是否沿用本场信息。');
-    let range;
+    let range, startSec, endSec;
     if (!el('reelField').hidden) {
       const start = value('fieldFrom'), end = value('fieldTo');
       const clock = /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
       if (!clock.test(start) || !clock.test(end)) return error('请填完整的现场起止时间，例如 15:40 到 15:45:30。');
       const seconds = t => reelTime(t.length <= 5 ? t + ':00' : t);
       if (seconds(end) <= seconds(start)) return error('请填写同一天的现场时间，结束时间要晚于开始时间。');
+      startSec = seconds(start);
+      endSec = seconds(end);
       range = '现场时钟　' + start + ' — ' + end + '（画面左下角，剪前核对原片进度）';
     } else {
       const start = value('reelFrom') || '00:00', end = value('reelTo');
@@ -1243,8 +1318,16 @@
       if (file && !player.error && (player.currentSrc !== preview || !player.readyState)) return error('正在读取原片时长，请稍后再生成。');
       if (file && Number.isFinite(player.duration) && (from >= player.duration || (end && to > Math.ceil(player.duration))))
         return error('时间超出本地视频时长，请核对播放器进度。');
+      startSec = from;
+      endSec = end ? to : null;
       range = '播放器范围　' + start + ' — ' + (end || '视频结尾');
     }
+    return {name,color,number,range,start:startSec,end:endSec,basis:el('reelField').hidden ? 'player' : 'field'};
+  }
+  el('buildReel').onclick = () => {
+    const reel = readReel();
+    if (!reel) return;
+    const {name,color,number,range} = reel;
     const target = color + ' ' + number + ' 号 · ' + name;
     const focus = value('reelFocus') || (demo ? '' : value('notes'));
     const cues = focus || (demo ? '' : value('clues') + ' ' + value('moment'));
@@ -1281,6 +1364,7 @@
     shown = order;
     el('orderTitle').textContent = (order.reel ? '集锦剧本 ' : '制作单 ') + order.no + ' · ' + (order.reel ? order.team : order.name);
     el('orderHint').textContent = order.reel ? '剧本已生成。原片下载好后，保留本页并告诉 Codex「按这份剧本开剪」。本页不会自动上传或导出视频。' : orderHint;
+    if (localDesk && order.reel) el('orderHint').textContent = '这份剧本还未下单。返回修改集锦，核对当前原片与要求，再点「一键开始制作」。';
     el('orderBack').textContent = order.reel ? '返回修改集锦' : '返回制作台修改';
     el('orderBack').onclick = order.reel ? openReel : () => show('make');
     el('sheet').textContent = order.text;
@@ -1372,6 +1456,269 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),10000);
   };
+
+  if (!localDesk) return;
+  root.querySelector('[data-page="reel"]').addEventListener('input', () => message('reelError'));
+  const cards = new Map();
+  const uploads = new Set();
+  const states = {upload:'等待原片', receiving:'接收中', queued:'排队中', running:'制作中', review:'待核对', failed:'未完成', done:'可取片'};
+  let poll, revision = 0;
+  const direct = () => el('jobDirect').getAttribute('aria-pressed') === 'true';
+  function setMethod(exact) {
+    el('jobAuto').setAttribute('aria-pressed',!exact);
+    el('jobDirect').setAttribute('aria-pressed',exact);
+    el('modeHint').textContent = exact
+      ? '只剪你确认的播放器区间，两项留空将导出全片。仅本机处理，不自动找人或筛选回合。'
+      : '将比赛抽帧、球衣与重点动作要求交给已登录的 Codex 分析，计入账号用量。请勿在重点中填写私人信息。';
+    el('voiceHint').textContent = value('reelStyle') === 'natural'
+      ? '保留原片现场声，不配音。' : '保留原声版，另按风格制作字幕。配音使用本机普通话语音，不调用私人音色。';
+    message('reelError');
+  }
+  el('jobAuto').onclick = () => setMethod(false);
+  el('jobDirect').onclick = () => setMethod(true);
+  el('reelStyle').onchange = () => setMethod(direct());
+  el('clearFields').addEventListener('click',() => setMethod(direct()));
+  el('viewJobs').onclick = () => show('history');
+  el('newJob').onclick = openReel;
+  el('refreshJobs').onclick = () => refreshJobs();
+  el('production').hidden = el('jobPanel').hidden = false;
+  el('buildReel').classList.remove('primary');
+  el('draftHint').textContent = '只生成剧本不会开始制作。草稿在本页暂存，可另存为 Markdown。';
+  setMethod(false);
+
+  async function api(path = '', data) {
+    const options = {headers:{'X-Workbench':'reel'},cache:'no-store'};
+    if (data) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(data);
+    }
+    const res = await fetch('/api/jobs' + path,options);
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result) throw Error(result?.error || '请重新打开电脑工作台并刷新进度。');
+    return result;
+  }
+  function problem(err) {
+    return err instanceof TypeError ? '暂时连不上本机服务，请检查电脑工作台，再到任务记录刷新进度。' : err.message;
+  }
+  async function sourceInfo(video) {
+    const last = Math.max(0,video.size - 4096);
+    const samples = [];
+    for (const offset of [0,Math.floor(last/2),last]) {
+      const bytes = await video.slice(offset,offset+4096).arrayBuffer();
+      const hash = await crypto.subtle.digest('SHA-256',bytes);
+      samples.push(Array.from(new Uint8Array(hash),x => x.toString(16).padStart(2,'0')).join(''));
+    }
+    return {name:video.name,size:video.size,samples};
+  }
+  function upload(job, video) {
+    const card = cards.get(job.id);
+    return new Promise((resolve,reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST','/api/jobs/' + job.id + '/source');
+      xhr.setRequestHeader('X-Workbench','reel');
+      xhr.setRequestHeader('Content-Type','application/octet-stream');
+      xhr.responseType = 'json';
+      xhr.upload.onprogress = e => {
+        const percent = Math.floor(e.loaded / video.size * 100);
+        card.querySelector('progress').value = percent;
+        card.querySelector('summary span').textContent = '复制到本机 · ' + percent + '%';
+      };
+      xhr.onload = () => xhr.status >= 200 && xhr.status < 300 && xhr.response
+        ? resolve(xhr.response) : reject(Error(xhr.response?.error || '未收到原片，请检查可用空间后重试。'));
+      xhr.onerror = xhr.onabort = () => reject(Error('传入原片中断。请检查本机服务并重新选择。'));
+      xhr.send(video);
+    });
+  }
+  function clock(t) {
+    if (t == null) return '视频结尾';
+    const ms = Math.round(t*1000), n = Math.floor(ms/1000);
+    return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v => String(v).padStart(2,'0')).join(':')
+      + String((ms%1000)/1000).slice(1);
+  }
+  function renderReview(job, output) {
+    output.append(el('jobReview').content.cloneNode(true));
+    const manual = output.querySelector('.manual');
+    const video = manual.querySelector('video');
+    const input = manual.querySelector('textarea');
+    const bounds = job.range || [0,job.duration];
+    manual.hidden = !job.duration;
+    if (job.duration) video.src = '/api/jobs/' + job.id + '/source.mp4';
+    manual.querySelector('.hint').textContent = (job.range ? '已核对范围 ' : '请对照原片现场时钟。播放器范围 ') +
+      bounds.map(clock).join(' — ') + '。标记后按所填顺序直接剪，不再自动找球。';
+    manual.querySelector('.markIn').onclick = () => {
+      input.value = (input.value.trim() ? input.value.trim() + lines : '') + clock(video.currentTime) + ' - ';
+    };
+    manual.querySelector('.markOut').onclick = () => {
+      if (/-\s*$/.test(input.value)) input.value += clock(video.currentTime);
+      else input.focus();
+    };
+    function parse(t) {
+      const [whole,decimal=''] = t.split('.');
+      return /^\d+(?::[0-5]\d){1,2}(?:\.\d{1,3})?$/.test(t) ? reelTime(whole) + Number('0.'+decimal) : NaN;
+    }
+    output.querySelector('.primary').onclick = () => {
+      const cuts = input.value.trim().split(/\n+/).map(line => {
+        const parts = line.trim().split(/\s*[-–—至]\s*/);
+        return {start:parse(parts[0]),end:parts.length === 2 ? parse(parts[1]) : NaN};
+      });
+      if (cuts.some(c => !(bounds[0] <= c.start && c.start < c.end && c.end <= bounds[1])))
+        return showFailure(output,'请按播放器范围填起止时间，每行一段，例如 01:20 - 01:28。');
+      updateJob(job,output,'confirm',{cuts});
+    };
+    output.querySelector('.retry').onclick = () => updateJob(job,output,'retry',{});
+  }
+  function showFailure(output,text) {
+    const warning = output.parentElement.querySelector('.warn');
+    warning.textContent = text;
+    warning.hidden = !text;
+  }
+  async function updateJob(job, output, action, data) {
+    const buttons = output.querySelectorAll('button');
+    buttons.forEach(b => b.disabled = true);
+    showFailure(output,'');
+    try {
+      const next = await api('/'+job.id+'/'+action,data);
+      paintJob(next,true);
+      refreshJobs();
+    } catch (err) {
+      showFailure(output,problem(err));
+    } finally {
+      buttons.forEach(b => b.disabled = false);
+    }
+  }
+  function renderResult(job,output) {
+    const video = document.createElement('video');
+    video.controls = video.playsInline = true;
+    video.preload = 'metadata';
+    const row = document.createElement('div');
+    row.className = 'row';
+    for (const type of ['final','original'].filter(v => job.files.includes(v))) {
+      const url = '/api/jobs/' + job.id + '/' + type + '.mp4';
+      if (!video.src) video.src = url;
+      const link = document.createElement('a');
+      link.href = url + '?download=1';
+      link.download = '';
+      link.textContent = type === 'final' ? '下载成片' : '下载原声版';
+      row.append(link);
+    }
+    output.append(video,row);
+    for (const c of job.cuts || []) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = clock(c.start) + ' — ' + clock(c.end) + '　' + c.action;
+      output.append(p);
+    }
+  }
+  function paintJob(job,open = false) {
+    let card = cards.get(job.id);
+    if (!card) {
+      card = el('jobCard').content.firstElementChild.cloneNode(true);
+      cards.set(job.id,card);
+      const pos = Array.from(el('jobs').children).find(c => c.dataset.created < job.created);
+      card.dataset.created = job.created;
+      el('jobs').insertBefore(card,pos || null);
+      el('jobsEmpty').hidden = true;
+      card.ontoggle = () => { if (!card.open) card.querySelector('video')?.pause(); };
+    }
+    if (open) card.open = true;
+    if (uploads.has(job.id) && card.dataset.state === 'upload') return;
+    const busy = ['running','queued','upload','receiving'].includes(job.status);
+    const progress = card.querySelector('progress');
+    progress.hidden = !busy;
+    progress.value = job.progress;
+    card.querySelector('summary span').textContent = states[job.status] + (busy ? ' · ' + job.progress + '%' : '');
+    card.querySelector('.soft').textContent = uploads.has(job.id) ? '正在将原片复制到本机工作目录，请勿关闭页面。' : job.message;
+    if (card.dataset.state === job.status) return;
+    card.dataset.state = job.status;
+    card.querySelector('strong').textContent = job.name + ' · ' + job.color + ' ' + job.number + ' 号';
+    card.querySelector('summary p').textContent = job.source + ' · ' + (job.basis === 'field' ? '现场 ' : '进度 ') +
+      clock(job.start) + ' — ' + clock(job.end);
+    const style = Array.from(el('reelStyle').options).find(o => o.value === job.style);
+    card.querySelector('.sub').textContent = [new Date(job.created).toLocaleString('zh-CN'),
+      job.mode === 'direct' ? '指定时段' : job.mode === 'verified' ? '原片逐球复核' : '自动找回合',
+      style?.textContent,job.focus].filter(Boolean).join(' · ');
+    const output = card.querySelector('.output');
+    output.replaceChildren();
+    showFailure(output,'');
+    if (job.status === 'done') renderResult(job,output);
+    if (['review','failed'].includes(job.status)) renderReview(job,output);
+    if (job.status === 'upload' && !uploads.has(job.id)) {
+      const choose = document.createElement('input');
+      choose.type = 'file';
+      choose.accept = 'video/*';
+      choose.setAttribute('aria-label','重新选择同一原片');
+      choose.onchange = () => { if (choose.files[0]) receive(job,choose.files[0]); };
+      output.append('请重新选择同一原片',choose);
+    }
+    output.hidden = !output.childNodes.length;
+  }
+  async function receive(job,video) {
+    uploads.add(job.id);
+    const card = cards.get(job.id);
+    if (card) card.dataset.state = '';
+    paintJob(job,true);
+    try {
+      const result = await upload(job,video);
+      uploads.delete(job.id);
+      paintJob(result,true);
+    } catch (err) {
+      uploads.delete(job.id);
+      cards.get(job.id).dataset.state = '';
+      paintJob(job,true);
+      showFailure(cards.get(job.id).querySelector('.output'),problem(err));
+    }
+    refreshJobs();
+  }
+  async function refreshJobs() {
+    clearTimeout(poll);
+    const request = ++revision;
+    try {
+      const {jobs} = await api();
+      if (request !== revision) return;
+      root.querySelector('.mode').textContent = '电脑工作台 · 本机制作';
+      message('jobsError');
+      const first = !cards.size;
+      jobs.forEach((job,i) => paintJob(job,first && !i));
+      if (!jobs.some(job => ['queued','running','upload','receiving'].includes(job.status))) return;
+    } catch (err) {
+      if (request !== revision) return;
+      root.querySelector('.mode').textContent = '本机服务未连接';
+      message('jobsError',problem(err));
+    }
+    if (!el('jobPanel').closest('section').hidden) poll = setTimeout(refreshJobs,2200);
+  }
+  el('startReel').onclick = async () => {
+    const start = el('startReel');
+    if (start.disabled) return;
+    if (!file) return message('reelError','请先选择下载好的本地原片。');
+    const reel = readReel();
+    if (!reel) return;
+    if (direct() && reel.basis !== 'player')
+      return message('reelError','按指定时段直接剪需填写播放器进度。使用现场时钟请选自动找回合。');
+    const video = file;
+    const spec = {requestId:crypto.randomUUID(),name:reel.name,color:reel.color,number:reel.number,
+      focus:value('reelFocus'),style:value('reelStyle'),mode:direct() ? 'direct' : 'auto',
+      basis:reel.basis,start:reel.start,end:reel.end};
+    start.disabled = true;
+    start.textContent = '正在提交…';
+    message('reelError');
+    try {
+      spec.source = await sourceInfo(video);
+      const job = await api('',spec);
+      show('history');
+      if (job.status === 'upload') await receive(job,video);
+      else paintJob(job,true);
+    } catch (err) {
+      message('reelError',problem(err));
+    } finally {
+      start.disabled = false;
+      start.textContent = '一键开始制作';
+    }
+  };
+  window.addEventListener('hashchange', () => { if (location.hash === '#jobs') show('history'); });
+  if (location.hash === '#jobs') show('history');
+  else refreshJobs();
 })();
 </script>
 </body>
