@@ -79,6 +79,8 @@
   & .pick .icon {width:21px;height:21px;color:var(--blue)}
   & .pick small {display:block;margin-top:2px;font-weight:400}
   & .pick[aria-pressed=true]:after {content:"✓";position:absolute;right:8px;top:5px;font-size:12px}
+  & .combos {gap:6px}
+  & .combos button {font-size:13px;padding:7px 10px}
   & .seg {display:flex;gap:6px}
   & .seg button {flex:1; font-size:13px;padding:8px 4px}
   & .seats {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
@@ -275,6 +277,11 @@
       </div>
       <div class="panel stack">
         <div class="split"><h2><span class="num">03</span>创作技能</h2><button class="flat" id="learn">查看写法 ↗</button></div>
+        <div class="row combos" role="group" aria-label="常用组合">
+          <span class="sub">常用组合</span>
+          <button data-combo="duo">双人战术精华</button>
+          <button data-combo="trio">三人高光相声</button>
+        </div>
         <div class="two skills" id="skills"></div>
         <div class="hint" id="focus" aria-live="polite"></div>
         <div class="stack rule">
@@ -285,6 +292,7 @@
             <label>战术分析<input id="voice2" placeholder="名字或风格" value="张路式慢讲"></label>
             <label>高光插话<input id="voice3" placeholder="名字或风格" value="詹俊式快评"></label>
           </div>
+          <div class="split"><span class="sub">沿用素材，保留已填球员</span><button class="flat" id="comboReel"></button></div>
         </div>
         <div class="stack rule">
           <h2><span class="num">05</span>本次交付</h2>
@@ -292,7 +300,10 @@
             <label><input type="checkbox" checked disabled>逐句解说稿</label>
             <label><input type="checkbox" id="shots" checked>分镜标注</label>
             <label><input type="checkbox" id="caption">群分享文案</label>
+            <label><input type="checkbox" id="board">战术板推演</label>
+            <label><input type="checkbox" id="bilingual">双语字幕与封面</label>
           </div>
+          <p class="hint" id="finishHint" hidden>精剪要求会写进制作单。电脑快速导出不含战术板、双语字幕和封面。</p>
           <label>补充要求<textarea id="notes" rows="2" placeholder="例如，保留场边原声，包袱放在回放时讲"></textarea></label>
         </div>
       </div>
@@ -366,10 +377,11 @@
     <div class="three">
       <label>球衣颜色<input id="reelColor" placeholder="例如，深蓝" maxlength="24"></label>
       <label>球衣号码<input id="reelNumber" type="text" inputmode="numeric" maxlength="3" placeholder="例如，07"></label>
-      <label>姓名<input id="reelName" maxlength="48" placeholder="姓名或昵称"></label>
+      <label>姓名或球场称呼<input id="reelName" maxlength="48" placeholder="用于片名、口播和名牌"></label>
     </div>
     <div class="stack tight">
       <h3>要剪哪一段</h3>
+      <p id="reelMoment" class="hint" hidden></p>
       <div class="seg" role="group" aria-label="时间基准">
         <button id="progressMode" aria-pressed="true">播放器进度</button>
         <button id="fieldMode" aria-pressed="false">现场时钟</button>
@@ -392,6 +404,7 @@
         <option value="defence">防守复盘 · 站位与补位</option>
         <option value="tactics">战术拆解 · 人、球与空间</option>
         <option value="story">球员故事 · 人物与伏笔</option>
+        <option value="duo">双人战术精华 · 主讲设问、分析接话</option>
         <option value="trio">三人相声 · 主讲、分析、插话</option>
         <option value="natural">纯现场 · 原声无旁白</option>
       </select>
@@ -400,6 +413,7 @@
       <label for="reelFocus">重点动作或画面位置（选填）</label>
       <div class="row" id="reelActions" role="group" aria-label="添加重点动作">
         <button>接球</button><button>拿球</button><button>传球</button><button>抢断</button><button>射门</button>
+        <button>过人</button><button>接应</button><button>补位</button>
       </div>
       <textarea id="reelFocus" rows="2" placeholder="点上方动作添加，也可以直接写要求"></textarea>
     </div>
@@ -420,6 +434,22 @@
   </section>
   <section data-page="library" class="panel stack" hidden>
     <div class="split"><h2 class="sheetTitle">技能库</h2><button class="flat" data-back>返回制作台</button></div>
+    <div class="stack lib">
+      <article class="stack tight soft">
+        <div class="split"><h2>双人战术精华</h2><button data-combo="duo">用双人版</button></div>
+        <p>主讲问「过了第一个，接着带吗？」分析接「先别急着数人，看看谁来补，谁空了。」</p>
+        <span class="sub">战术拆解 · 双人　可加选战术板推演</span>
+      </article>
+      <article class="stack tight soft">
+        <div class="split"><h2>三人高光相声</h2><button data-combo="trio">用三人版</button></div>
+        <p>主讲抛悬念，分析接梗。到了意外的一脚，才让第三席插话。</p>
+        <span class="sub">高光解说 · 三人　可加选群分享文案</span>
+      </article>
+    </div>
+    <div class="split rule">
+      <div class="stack tight"><h2>个人集锦</h2><p class="hint">按本场球衣、背号和时段找回合。手机可写剧本，电脑可用原片制作。</p></div>
+      <button id="libraryReel">进入个人集锦 ↗</button>
+    </div>
     <p class="hint">试试同一脚斜传的四种讲法。切换技能会保留你填好的人物、素材与阵容。</p>
     <div class="stack lib" id="library"></div>
     <p class="hint">群聊找梗可用于任意写法。<button class="flat" id="chatFromLib">去选群聊线索 ↗</button></p>
@@ -494,6 +524,11 @@
     {name:'战术拆解', icon:'way', tag:'传跑与空间', focus:'对齐持球、跑位与空当出现的时刻，区分实际球路和假设路线。', example:'“先看 21 号什么时候开始跑，再看这条线是怎么打开的。”'},
     {name:'球员故事', icon:'person', tag:'人物与伏笔', focus:'用同一球员两处可核实的动作前后呼应，资料不足时只讲本回合。', example:'“队友在跑，阿远在等。他等的是哪一步？”'}
   ];
+  const topics = ['live','defence','tactics','story'];
+  const combos = {
+    duo: {topic:'tactics', seats:2, name:'双人战术精华'},
+    trio: {topic:'live', seats:3, name:'三人高光相声'}
+  };
   const roles = ['主讲','战术分析','高光插话'];
   const cast = all('#cast button');
   const people = ['hero','defender','partner','moment'];
@@ -521,6 +556,8 @@
   all('[data-back]').forEach(b => b.onclick = () => show('make'));
   el('chatFromMake').onclick = el('chatFromLib').onclick = () => show('chat');
   el('learn').onclick = () => show('library');
+  if (location.hash === '#library') show('library');
+  window.addEventListener('hashchange', () => { if (location.hash === '#library') show('library'); });
   if (location.hash === '#chat') show('chat');
   window.addEventListener('hashchange', () => { if (location.hash === '#chat') show('chat'); });
   function message(id, text = '') {
@@ -528,7 +565,15 @@
     el(id).hidden = !text;
   }
   function outputs() {
-    return ['逐句解说稿', el('shots').checked && '分镜标注', el('caption').checked && '群分享文案'].filter(Boolean);
+    return all('.checks input:checked').map(input => input.parentElement.textContent.trim());
+  }
+  function combo() {
+    return Object.keys(combos).find(key => combos[key].topic === topics[choice] && combos[key].seats === seats);
+  }
+  function references(style, reel) {
+    const tactics = ['defence','tactics','duo'].includes(style) || (!reel && el('board').checked);
+    return [reel && 'football-player-reel',style !== 'natural' && 'football-commentary',
+      tactics && 'ref-football-tactics'].filter(Boolean).join(' + ');
   }
   function renderMenu() {
     all('#skills button').forEach((b,i) => b.setAttribute('aria-pressed',i === choice));
@@ -536,7 +581,13 @@
       b.setAttribute('aria-pressed',i + 1 === seats);
       el('voice' + (i+1)).parentElement.hidden = i >= seats;
     });
-    el('focus').textContent = skills[choice].focus;
+    const key = combo();
+    all('.combos button').forEach(b => b.setAttribute('aria-pressed',key === b.dataset.combo));
+    el('comboReel').textContent = '用' + (key ? combos[key].name : skills[choice].name) + '做个人集锦 ↗';
+    el('focus').textContent = key === 'duo'
+      ? '主讲问下一脚怎么选，分析看谁被吸引、谁在补防、谁有空当。再放实拍，看结果。'
+      : skills[choice].focus;
+    el('finishHint').hidden = !el('board').checked && !el('bilingual').checked;
     el('summary').textContent = [skills[choice].name,cast[seats-1].textContent,outputs().length + ' 项交付'].join('　·　');
   }
   skills.forEach((item,i) => {
@@ -552,7 +603,17 @@
     el('library').append(card);
   });
   cast.forEach((b,i) => b.onclick = () => { seats = i+1; renderMenu(); });
-  el('shots').onchange = el('caption').onchange = renderMenu;
+  all('[data-combo]').forEach(b => b.onclick = () => {
+    const preset = combos[b.dataset.combo];
+    choice = topics.indexOf(preset.topic);
+    seats = preset.seats;
+    renderMenu();
+    if (!b.closest('[data-page="make"]')) {
+      show('make');
+      el('skills').scrollIntoView({block:'center'});
+    }
+  });
+  all('.checks input').forEach(input => input.onchange = renderMenu);
   renderMenu();
 
   function leaveDemo() {
@@ -1224,7 +1285,25 @@
     el('reelGuide').textContent = (!demo && value('clues') ? '已带入本场群聊线索。' : '') + guide;
   }
   function openReel() {
-    if (!demo && !value('reelName')) el('reelName').value = value('hero');
+    if (!demo && !value('reelName')) {
+      const hero = value('hero');
+      const player = hero.match(/^([深浅亮荧光藏天草军湖玫宝酒红橙黄绿青蓝紫黑白灰金银粉棕]+色?衣?)[\s、，,]*(\d{1,3})(?:\s*号|[\s、，,]+|$)[\s、，,]*(.*)$/);
+      if (!player) {
+        el('reelName').value = hero;
+      } else {
+        const [,color,number,name] = player;
+        const shirt = value('reelColor');
+        const sameColor = !shirt || shirt.replace(/色?衣?$/,'') === color.replace(/色?衣?$/,'');
+        const sameNumber = !value('reelNumber') || Number(value('reelNumber')) === Number(number);
+        if (sameColor && sameNumber) {
+          if (!shirt) el('reelColor').value = color;
+          if (!value('reelNumber')) el('reelNumber').value = number;
+          el('reelName').value = name;
+        }
+      }
+    }
+    message('reelMoment', !demo && value('moment')
+      ? '制作台线索「' + value('moment') + '」仅供核对。请在下方另填实际时段，播放器时间留空会处理整场。' : '');
     updateReelSource();
     message('reelError');
     show('reel');
@@ -1248,7 +1327,12 @@
     if (!focus.split(/[、，,\s]+/).includes(button.textContent))
       el('reelFocus').value = (focus ? focus + '、' : '') + button.textContent;
   });
-  el('openReel').onclick = openReel;
+  el('openReel').onclick = el('libraryReel').onclick = openReel;
+  el('comboReel').onclick = () => {
+    el('reelStyle').value = combo() || topics[choice];
+    el('reelStyle').dispatchEvent(new Event('change'));
+    openReel();
+  };
   if (location.hash === '#reel') openReel();
   window.addEventListener('hashchange', () => { if (location.hash === '#reel') openReel(); });
 
@@ -1270,18 +1354,23 @@
           '分析「迎上去，身后谁补？退一步，又给了对方多少空间？」',
           '','03　原速见分晓','跟到下一次触球，交代防线变化。没有触球证据时不写抢断，队友补位也留在画面里。'];
       case 'tactics':
-        return ['01　看全景',identify,'旁白「把画面停在这里。球、' + number + '号、空当，先找齐这三点。」',
+        return ['01　看全景',identify,'旁白「把画面停在这里。球、' + name + '、空当，先找齐这三点。」',
           '','02　拆解路线',play + '第一遍看球，第二遍只标记主角启动的位置，镜头不要裁掉弱侧。',
           '旁白「对比两遍。' + name + '这一步，哪条路线发生了变化？」',
           '','03　撤掉标记','同一段原速放完，让真实跑位回答问题。'];
       case 'story':
         return ['01　把镜头留给他',identify,'旁白「这次，球出画了也别急着追。我们看' + name + '。」',
           '','02　人物线索',play + '找两次相似处境里的选择，只有一个回合就连看动作前后。',
-          '旁白「再看' + number + '号。球还没到，他在看哪边？」',
+          '旁白「再看' + name + '。球还没到，他在看哪边？」',
           '','03　回扣','用同一人物动作前后的站位收尾。保留两秒场声，落姓名字幕。'];
+      case 'duo':
+        return ['01　主讲设问',identify, '主讲「' + question + '」',
+          '','02　分析接话',play + '定格在选择前，保留最近的防守人和接应点。',
+          '分析「' + call + '」','主讲「那咱先不押答案，往下看。」',
+          '','03　原速验证',ending,'分析根据落点解释这一步改变了谁的位置。听完整句再切镜，留出现场反应。'];
       case 'trio':
         return ['01　主讲设问',identify,'主讲「今天给' + name + '单开一个机位。球呢？先让它自己跑两步。」',
-          '','02　分析接梗',play,'分析「您这机位可别推太近，旁边那位一出画，咱就看不懂' + number + '号为什么动了。」',
+          '','02　分析接梗',play,'分析「您这机位可别推太近，旁边那位一出画，咱就看不懂' + name + '为什么动了。」',
           '主讲「好，镜头拉开，咱把证人也请进来。」',
           '','03　高光插话','原速揭晓。确实有关键一步时才接第三声，否则留现场声。','高光「就这一步！倒回来，再看一遍！」'];
       case 'natural':
@@ -1330,30 +1419,42 @@
     const {name,color,number,range} = reel;
     const target = color + ' ' + number + ' 号 · ' + name;
     const focus = value('reelFocus') || (demo ? '' : value('notes'));
-    const cues = focus || (demo ? '' : value('clues') + ' ' + value('moment'));
+    const moment = demo ? '' : value('moment');
+    const cues = focus || (demo ? '' : value('clues') + ' ' + moment);
     const receiving = /接球|拿球|停球|处理球/.test(cues);
     const passing = /传|接应|出球|直塞|回做/.test(cues);
-    const defending = /防守|拦截|抢断|封堵/.test(cues);
+    const defending = /防守|拦截|抢断|封堵|补位/.test(cues);
+    const dribble = /过人|带球|突破|变向/.test(cues);
     const shot = /射|打门|进球/.test(cues);
-    const action = receiving ? '来球路线、第一脚处理和随后出球或护球的结果'
+    const action = dribble ? '变向前的站位、第二名防守人和下一脚的结果'
+      : receiving ? '来球路线、第一脚处理和随后出球或护球的结果'
       : passing ? '接球前的观察、出球线路和传完后的跑位' : defending ? '启动、封线和队友补位'
       : shot ? '起脚前的调整、球路和门前结果' : '启动、触球和下一次跑位';
-    const hook = receiving ? '球还没到，先看' + name + '。这一脚，他准备往哪儿停？'
+    const hook = dribble ? '看' + name + '，要是过了第一个，接着带吗？'
+      : receiving ? '球还没到，先看' + name + '。这一脚，他准备往哪儿停？'
       : passing ? '球传出去了，镜头先别走。' + name + '下一步去哪儿？'
-      : defending ? '盯住' + number + '号，看他先动，还是球先到？'
-      : shot ? '先别看球门。看' + name + '起脚前这一步。' : '今天换个看法，先不追球。盯住' + number + '号，' + name + '。';
-    const call = receiving ? '盯住第一脚。是顺势带走，还是直接做给队友？'
+      : defending ? '盯住' + name + '，看他先动，还是球先到？'
+      : shot ? '先别看球门。看' + name + '起脚前这一步。' : '今天换个看法，先不追球。盯住' + name + '。';
+    const call = dribble ? '先别忙着数人。要是第二个也跟来了，他身后谁空了？'
+      : receiving ? '盯住第一脚。是顺势带走，还是直接做给队友？'
       : passing ? '先看接球队友，再看传球的人。' : defending ? '看他和球门之间，还留了多少空间。'
       : shot ? '这一脚，咱们听现场。' : '球在这边，他下一步往哪儿跑？';
     const ending = receiving ? '留到下一脚的落点，回看接球前的站位。'
       : passing ? '切到接应者第一次触球，再回到同一全景看传球人的下一步。'
       : '挑最清楚的一次动作，回放启动前一拍，切回原速交代结果。';
     const style = el('reelStyle');
+    const duoReply = dribble ? call : receiving ? '看防守人从哪边上来。第一脚停向哪边，决定下一脚还来不来得及。'
+      : passing ? '传完球可没下班。看他再跑一步，能不能把盯人的带走。'
+      : defending ? '别光看谁跑得快。往前封一步，身后那条线谁来补？'
+      : shot ? '球门先搁一边。看防守人的脚，哪一瞬间还能封住角度？'
+      : '您把镜头拉开点。球边上谁在补，远端谁能接，这才决定下一脚。';
     const text = [
       '# 个人集锦 · ' + name, '', '主角　' + target, '比赛　' + reelSource(),
       range,
-      '重点　' + (focus || action), '风格　' + style.selectedOptions[0].textContent, '',
-      ...reelScenes(style.value,name,number,action,hook,call,ending), '',
+      ...(moment && !/https?:|提取码|密码|口令/i.test(moment) ? ['制作台线索（待核，不改变剪辑范围）　' + moment] : []),
+      '重点　' + (focus || action), '风格　' + style.selectedOptions[0].textContent,
+      '参考技能　' + references(style.value,true), '',
+      ...reelScenes(style.value,name,number,action,hook,style.value === 'duo' ? duoReply : call,ending), '',
       '待核剧本 · 仅在指定范围内选片。以原片为准，遮挡、换人或号码不清的回合先留待核对。'
     ];
     saveOrder('个人集锦',name,text,reelSource(),true);
@@ -1398,14 +1499,18 @@
       '接应或其他：' + (value('partner') || '未指定'),
       '',
       '## 写稿要求',
-      '参考技能：' + (choice === 1 || choice === 2 ? 'ref-football-tactics（仅实拍复盘）' : 'football-commentary') + '。',
+      '参考技能　' + references(topics[choice],false),
       selected.focus,
       '阵容：' + team + '。' + voices.join('，') + '。',
-      seats === 3 ? '主讲铺垫，分析接梗，意外球路再插话。' : seats === 2 ? '主讲推进回合，分析补充原因，避免重复报动作。' : '一人讲清现场与回放，给关键动作留白。',
+      combo() === 'duo' ? '双人战术精华 · 主讲用一个具体动作设问，分析接梗后慢讲谁被吸引、谁来补位、何时能出球。回到实拍，用下一脚回答开场。'
+        : seats === 3 ? '主讲铺垫，分析接梗，意外球路再插话。' : seats === 2 ? '主讲推进回合，分析补充原因，避免重复报动作。' : '一人讲清现场与回放，给关键动作留白。',
+      '优先使用本场核实的姓名或绰号。背号只辅助认人。按完整语句留时，关键触球和场边欢呼留原声。',
       '只借鉴讲述风格，不显示或念出音色名。',
       '交付：' + outputs().join('、') + '。',
       el('shots').checked && '标注原片时间、定格点、球路与跑位，区分实拍和假设。',
       el('caption').checked && '另写一段可分享的短文案，保留悬念，不引用私人对话。',
+      el('board').checked && '战术板推演 · 在同一决策帧标出人、球、空当。俯视板实线画实际球路，虚线标明假设选择，回原速核对落点。缺证据的路线不画。',
+      el('bilingual').checked && '精剪清单 · 按完整台词对齐英文在上、中文在下的双语字幕，另列中文、英文单语 SRT。16:9、3:4、9:16 封面分别构图，保留主角和关键动作。',
       value('notes') ? '补充要求：' + value('notes') : false,
       value('clues') ? '群聊线索只供核对和改写，不直接引述：' + lines + value('clues').split(lines).map(s => '> ' + s).join(lines) : false,
       value('editPlan') ? lines + '## 本场剪辑建议 · 待核原片' + lines
@@ -1471,7 +1576,11 @@
       ? '只剪你确认的播放器区间，两项留空将导出全片。仅本机处理，不自动找人或筛选回合。'
       : '将比赛抽帧、球衣与重点动作要求交给已登录的 Codex 分析，计入账号用量。请勿在重点中填写私人信息。';
     el('voiceHint').textContent = value('reelStyle') === 'natural'
-      ? '保留原片现场声，不配音。' : '保留原声版，另按风格制作字幕。配音使用本机普通话语音，不调用私人音色。';
+      ? '保留原片现场声，不配音。'
+      : value('reelStyle') === 'duo'
+        ? (exact ? '指定时段使用一组观察提示，不分析画面。' : '核实回合后，主讲提问、分析接话。') +
+          '本机普通话配音，另存原声版。短片会减少台词，语音不足时两席可能共用音色。'
+        : '保留原声版，另按风格制作字幕。配音使用本机普通话语音，不调用私人音色。';
     message('reelError');
   }
   el('jobAuto').onclick = () => setMethod(false);

@@ -17,7 +17,7 @@ from queue import Queue
 
 ROOT = Path(__file__).resolve().parent.parent / '足球'
 MEDIA = {'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.mts', '.ts'}
-STYLES = ('', 'natural', 'live', 'defence', 'tactics', 'story', 'trio')
+STYLES = ('', 'natural', 'live', 'defence', 'tactics', 'story', 'trio', 'duo')
 
 
 class Invalid(ValueError):
@@ -113,9 +113,11 @@ def check_cuts(cuts, bounds, manual):
         if manual:
             item.update(evidence='用户确认的播放器范围', action='指定片段', commentary='')
         else:
-            for key in ('action', 'evidence', 'commentary'):
+            for key in ('action', 'evidence', 'commentary', 'reply'):
+                if key == 'reply' and key not in cut:
+                    continue
                 value = cut.get(key, '')
-                if not isinstance(value, str) or len(value) > 500 or (key != 'commentary' and not value.strip()):
+                if not isinstance(value, str) or len(value) > 500 or (key in ('action', 'evidence') and not value.strip()):
                     raise Invalid('选片依据不足，请在工作台核对回合。')
                 item[key] = value.strip()
         clean.append(item)

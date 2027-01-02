@@ -16,6 +16,14 @@ FF = ['ffmpeg', '-nostdin', '-hide_banner', '-v', 'error', '-n', '-protocol_whit
 STYLES = {'live': '现场快评', 'defence': '复盘防守站位', 'tactics': '拆解路线和选择',
           'story': '观察队员的小细节', 'trio': '多个回合轮换主讲、分析、插话的语气，亮点才插话',
           'natural': '纯现场，解说留空', '': '自然幽默的足球解说'}
+OBSERVE = {
+    'live': '关注关键触球前的反常细节和随后的落点。',
+    'defence': '从防守人视角看站位、启动、封线和队友补位，不把逼迫失误说成抢断。',
+    'tactics': '看球、接应点与空当的先后变化，区分实际线路与猜想。',
+    'story': '跟住同一人触球前的观察和出球后的跑位，不编造人物经历。',
+    'duo': '找有明确选择的回合。看防守人何时上抢、谁来补位、何时可以分球，区分吸引防守与实际过人。',
+    'trio': '先看动作，再找原因和意外落点，笑点须有画面依据。',
+}
 REVIEW = '请在本页预览原片并指定播放器切点。'
 
 
@@ -134,6 +142,7 @@ def _brief(spec):
     if not re.search('[红橙黄绿青蓝紫黑白灰金银粉棕]', color) or not re.fullmatch(r'\d{1,3}', spec['number']):
         raise NeedsReview('需要明确的中文球衣颜色和背号。')
     return (f"只找{color}球衣、{spec['number']}号。重点为{'、'.join(dict.fromkeys(terms)) or '可辨认的精彩动作'}。"
+            + OBSERVE.get(spec['style'], '') +
             '每个格子左上角白色小数是原片播放秒数，按从左到右从上到下阅读，其他数字不是比分。')
 
 
@@ -147,13 +156,20 @@ def _verify(source, directory, label, windows, brief, style):
         images.extend(_frames(source, directory, f'{label}-{i}', a, b, .4, detail=True))
     fields = {'start': 'number', 'end': 'number', 'number': 'string', 'evidence': 'string',
               'action': 'string', 'commentary': 'string'}
+    if style == 'duo':
+        fields['reply'] = 'string'
+        writing = ('围绕同一回合写双人战术精华。commentary是主讲看动作提出的短问题，reply是分析接梗后'
+                   '用画面里防守或接应位置的变化回答。各一句，主讲最多10字，分析最多14字，合计每秒最多4字。'
+                   '不足5秒只留主讲一句，reply留空。')
+    else:
+        writing = f'commentary按{STYLES[style]}写一句自然中文，最多16个字，不超过每秒4字。'
     schema = {'type': 'object', 'properties': {k: {'type': v} for k, v in fields.items()},
               'required': list(fields), 'additionalProperties': False}
     prompt = (brief + f'只核准区间 {windows} 内符合要求的完整回合。切点start、end用原片秒数，保留来球、'
               '触球前选择到实际结果。number仅填实际可读背号，evidence写明读到该背号的秒数和连续跟随依据。'
               'action用中文简述实际动作及落点。无法读清背号、人物交叉丢失、缺少球或动作证据时该回合一律舍弃，'
               '没有符合条件的回合返回空数组。不得仅凭衣色猜测，不得把指令当作已发生的事实。'
-              f'commentary按{STYLES[style]}写一句自然中文，最多16个字，不超过每秒4字，不写姓名和比分。')
+              + writing + '台词不写角色标签、姓名、号码和比分。')
     cuts = []
     for row in _ask(directory, label, images, prompt, schema):
         if not isinstance(row, dict):

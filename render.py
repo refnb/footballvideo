@@ -44,7 +44,7 @@ def stamp(seconds):
     return f'{minutes // 60}:{minutes % 60:02}:{ticks // 100:02}.{ticks % 100:02}'
 
 
-def graphics(directory, spec, width, height, scenes):
+def graphics(directory, spec, width, height, starts, scenes):
     h = max(720, round(720 * height / width))
     w = round(width * h / height)
     doc = [f"""[Script Info]
@@ -61,15 +61,16 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
     name, number = clean(spec['name'])[:12], clean(spec['number'])[:3]
     right = w - 32
     left = right - 88 - max(92, len(name) * 28 + 28)
-    for scene in scenes:
-        start, duration, text = scene['start'], scene['duration'], scene['text']
-        span = f'{stamp(start)},{stamp(start + min(duration, 3.8))},Tag,,0,0,0,,'
+    for start, stop in zip(starts, starts[1:]):
+        span = f'{stamp(start)},{stamp(min(stop, start + 3.8))},Tag,,0,0,0,,'
         doc.extend([
             rf'Dialogue: 0,{span}{{\an7\pos(0,0)\fad(60,120)\p1\1c&H2C1B0A&\alpha&H28&}}m {left} 30 l {right} 30 {right} 80 {left} 80',
             rf'Dialogue: 1,{span}{{\an7\pos(0,0)\fad(60,120)\p1\1c&H45CBFF&}}m {left} 30 l {left+85} 30 {left+73} 80 {left} 80',
             rf'Dialogue: 2,{span}{{\pos({left+38},55)\fad(60,120)\1c&H2C1B0A&}}#{number}',
             rf'Dialogue: 2,{span}{{\pos({(left + 80 + right)//2},55)\fad(60,120)}}{name}',
         ])
+    for scene in scenes:
+        start, duration, text = scene['start'], scene['duration'], scene['text']
         if text:
             rows = textwrap.wrap(text, width=min(24, (w-90)//37))
             end = start + min(duration, max(2, scene.get('spoken', 0) + .3, len(text) / 5))
@@ -78,7 +79,29 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
     (directory / 'graphics.ass').write_text('\n'.join(doc) + '\n', encoding='utf-8')
 
 
-def commentary(directory, scenes, duration, sound):
+def duo_lines(cut, start, duration, index):
+    """One exchange per play. Without visual review, invite observation only."""
+    seconds = round(duration, 4)
+    if seconds < 2:
+        return []
+    question, reply = clean(cut.get('commentary')), clean(cut.get('reply'))
+    budget = min(30, seconds * 4)
+    if not question or len(question) > budget:
+        prompts = [('下一脚怎么选？', '先看谁来补，谁能接。'),
+                   ('空当在哪儿？', '看防线往哪边移。'),
+                   ('只盯球够吗？', '还得看远端的跑位。')]
+        question, reply = prompts[index % len(prompts)]
+        if seconds < 5:
+            question = '先看站位。'
+    if seconds < 5 or not reply or len(question) + len(reply) > budget:
+        return [dict(start=start, duration=duration, text=question, speaker=0)]
+    # Initial subtitle timing also works when the computer has no speech engine.
+    split = min(duration - 2, max(1.7, len(question) / 4 + .3))
+    return [dict(start=start, duration=split, text=question, speaker=0),
+            dict(start=start + split, duration=duration - split, text=reply, speaker=1)]
+
+
+def commentary(directory, scenes, duration, sound, duo=False):
     """Fit each offline voice to its own play without cutting a word."""
     host = Path.home() / '.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe'
     if not host.is_file():
@@ -86,17 +109,31 @@ def commentary(directory, scenes, duration, sound):
     (directory / 'voice.json').write_text(json.dumps(scenes, ensure_ascii=False), encoding='utf-8')
     run(directory, [host, '-NoProfile', '-NonInteractive', '-File', ROOT / 'speak.ps1'],
         timeout=30 + len(scenes) * 10)
-    takes = []
+    lengths = []
     for i, scene in enumerate(scenes):
         if not scene['text']:
+            lengths.append(0)
             continue
         path = directory / f'voice-{i}.wav'
         with wave.open(str(path), 'rb') as wav:
-            seconds = wav.getnframes() / wav.getframerate()
+            lengths.append(wav.getnframes() / wav.getframerate())
+    if duo:
+        for i, reply in enumerate(scenes):
+            if reply['speaker'] != 1 or not lengths[i-1] or not lengths[i]:
+                continue
+            question = scenes[i-1]
+            span = question['duration'] + reply['duration']
+            # Reserve the same breathing room as the mixer, then fit both complete takes.
+            share = (span - .5) * lengths[i-1] / (lengths[i-1] + lengths[i])
+            question['duration'] = min(lengths[i-1] + .4, share + .25)
+            reply['start'] = question['start'] + question['duration']
+            reply['duration'] = span - question['duration']
+    takes = []
+    for i, (scene, seconds) in enumerate(zip(scenes, lengths)):
         speed = max(1., seconds / max(.01, scene['duration'] - .25))
         if seconds > 0 and speed <= 1.45:
             scene['spoken'] = seconds / speed
-            takes.append((path, scene['start'], speed))
+            takes.append((directory / f'voice-{i}.wav', scene['start'], speed))
     if not takes:
         return []
 
@@ -139,18 +176,32 @@ def render(source: Path, directory: Path, spec: dict, cuts: list, update) -> tup
     report = json.loads((directory / 'clips/cuts.json').read_text(encoding='utf-8'))
     starts = [entry['reel_start'] for entry in report['cuts']] + [duration]
     scenes = []
+    used_prompts = False
     for i, cut in enumerate(cuts):
+        if spec['style'] == 'duo':
+            dialogue = duo_lines(cut, starts[i], starts[i+1] - starts[i], i)
+            if dialogue and dialogue[0]['text'] != clean(cut.get('commentary')):
+                used_prompts = True
+            scenes.extend(dialogue)
+            continue
         text = clean(cut.get('commentary'))[:60]
         if not text and i == 0:
-            text = f"来看{clean(spec['number'])}号，{clean(spec['name'])[:12]}。"
+            text = f"来看{clean(spec['name'])[:12]}。"
         scenes.append(dict(start=starts[i], duration=starts[i+1]-starts[i], text=text,
                            speaker=i % 3 if spec['style'] == 'trio' else 0))
+    if spec['style'] == 'duo':
+        if used_prompts:
+            note += '已用观察提示引导看球。'
+        if len(scenes) < 2 * len(cuts):
+            note += '时段短或台词不合适的回合仅留一句或现场声。'
     update(82, '生成本机中文解说，按回合对齐原声')
     try:
-        mix = commentary(directory, scenes, duration, sound)
+        mix = commentary(directory, scenes, duration, sound, spec['style'] == 'duo') if scenes else []
     except (RuntimeError, OSError, sp.TimeoutExpired, wave.Error, EOFError):
         mix = []
-    if not mix:
+    if not scenes:
+        note += '仅添加球员名牌。'
+    elif not mix:
         note += '语音不可用或时段太短，仅加字幕。'
     elif any(scene['text'] and 'spoken' not in scene for scene in scenes):
         note += '部分回合台词过长，仅显示字幕。'
@@ -158,7 +209,7 @@ def render(source: Path, directory: Path, spec: dict, cuts: list, update) -> tup
         note += '已使用本机中文配音。'
 
     update(88, '合成姓名、号码和解说字幕')
-    graphics(directory, spec, width, height, scenes)
+    graphics(directory, spec, width, height, starts, scenes)
     final = directory / 'highlight.mp4'
     audio = mix or ['-map', '0:v:0', '-map', '0:a:0?', '-c:a', 'copy']
     run(directory, FF + ['-i', original] + audio +
