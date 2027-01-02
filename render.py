@@ -44,7 +44,7 @@ def stamp(seconds):
     return f'{minutes // 60}:{minutes % 60:02}:{ticks // 100:02}.{ticks % 100:02}'
 
 
-def graphics(directory, spec, width, height, starts, scenes):
+def graphics(directory, spec, width, height, starts, scenes, cuts):
     h = max(720, round(720 * height / width))
     w = round(width * h / height)
     doc = [f"""[Script Info]
@@ -61,7 +61,7 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
     name, number = clean(spec['name'])[:12], clean(spec['number'])[:3]
     right = w - 32
     left = right - 88 - max(92, len(name) * 28 + 28)
-    for start, stop in zip(starts, starts[1:]):
+    for i, (start, stop) in enumerate(zip(starts, starts[1:])):
         span = f'{stamp(start)},{stamp(min(stop, start + 3.8))},Tag,,0,0,0,,'
         doc.extend([
             rf'Dialogue: 0,{span}{{\an7\pos(0,0)\fad(60,120)\p1\1c&H2C1B0A&\alpha&H28&}}m {left} 30 l {right} 30 {right} 80 {left} 80',
@@ -69,6 +69,9 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
             rf'Dialogue: 2,{span}{{\pos({left+38},55)\fad(60,120)\1c&H2C1B0A&}}#{number}',
             rf'Dialogue: 2,{span}{{\pos({(left + 80 + right)//2},55)\fad(60,120)}}{name}',
         ])
+        if cuts[i].get('run'):
+            sample = f"插上选段 {i+1}/{len(cuts)} · {clean(cuts[i]['run'])}"
+            doc.append(rf'Dialogue: 2,{span}{{\an6\pos({right},104)\fs23\bord2\fad(60,120)}}{sample}')
     for scene in scenes:
         start, duration, text = scene['start'], scene['duration'], scene['text']
         if text:
@@ -99,6 +102,22 @@ def duo_lines(cut, start, duration, index):
     split = min(duration - 2, max(1.7, len(question) / 4 + .3))
     return [dict(start=start, duration=split, text=question, speaker=0),
             dict(start=start + split, duration=duration - split, text=reply, speaker=1)]
+
+
+def run_lines(cut, start, duration, trio):
+    """Keep the setup, explanation and optional reaction inside one verified run."""
+    texts = [clean(cut['commentary']), clean(cut['reply'])]
+    if trio and clean(cut.get('reaction')):
+        texts.append(clean(cut['reaction']))
+    while len(texts) > 1 and sum(map(len, texts)) > round(duration, 4) * 4:
+        texts.pop()
+    weight = sum(map(len, texts))
+    lines = []
+    for index, text in enumerate(texts):
+        span = duration * len(text) / weight
+        lines.append(dict(start=start, duration=span, text=text, speaker=index if trio else 0))
+        start += span
+    return lines
 
 
 def commentary(directory, scenes, duration, sound, duo=False):
@@ -178,6 +197,9 @@ def render(source: Path, directory: Path, spec: dict, cuts: list, update) -> tup
     scenes = []
     used_prompts = False
     for i, cut in enumerate(cuts):
+        if spec['style'] in ('trio', 'story') and clean(cut.get('commentary')) and clean(cut.get('reply')):
+            scenes.extend(run_lines(cut, starts[i], starts[i+1] - starts[i], spec['style'] == 'trio'))
+            continue
         if spec['style'] == 'duo':
             dialogue = duo_lines(cut, starts[i], starts[i+1] - starts[i], i)
             if dialogue and dialogue[0]['text'] != clean(cut.get('commentary')):
@@ -188,7 +210,7 @@ def render(source: Path, directory: Path, spec: dict, cuts: list, update) -> tup
         if not text and i == 0:
             text = f"来看{clean(spec['name'])[:12]}。"
         scenes.append(dict(start=starts[i], duration=starts[i+1]-starts[i], text=text,
-                           speaker=i % 3 if spec['style'] == 'trio' else 0))
+                           speaker=i % 3 if spec['style'] == 'trio' and 'reply' not in cut else 0))
     if spec['style'] == 'duo':
         if used_prompts:
             note += '已用观察提示引导看球。'
@@ -209,7 +231,7 @@ def render(source: Path, directory: Path, spec: dict, cuts: list, update) -> tup
         note += '已使用本机中文配音。'
 
     update(88, '合成姓名、号码和解说字幕')
-    graphics(directory, spec, width, height, starts, scenes)
+    graphics(directory, spec, width, height, starts, scenes, cuts)
     final = directory / 'highlight.mp4'
     audio = mix or ['-map', '0:v:0', '-map', '0:a:0?', '-c:a', 'copy']
     run(directory, FF + ['-i', original] + audio +

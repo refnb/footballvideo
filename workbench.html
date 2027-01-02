@@ -413,7 +413,7 @@
       <label for="reelFocus">重点动作或画面位置（选填）</label>
       <div class="row" id="reelActions" role="group" aria-label="添加重点动作">
         <button>接球</button><button>拿球</button><button>传球</button><button>抢断</button><button>射门</button>
-        <button>过人</button><button>接应</button><button>补位</button>
+        <button>过人</button><button>接应</button><button>补位</button><button>前插</button>
       </div>
       <textarea id="reelFocus" rows="2" placeholder="点上方动作添加，也可以直接写要求"></textarea>
     </div>
@@ -1340,9 +1340,19 @@
     if (!/^(?:\d+:[0-5]\d:|\d+:)[0-5]\d$/.test(text)) return NaN;
     return text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
   }
-  function reelScenes(style, name, number, action, question, call, ending) {
+  function reelScenes(style, name, number, action, question, call, ending, forward) {
     const identify = '从号码清楚的全景切入，短暂标记' + number + '号，动作开始前撤掉。';
     const play = '从关键动作前两秒切入，保留' + action + '。';
+    if (forward && style === 'trio') {
+      return ['01　主讲设问',identify,'主讲「' + question + '」',
+        '','02　分析接梗',play,'分析「' + call + '」',
+        '','03　高光插话',ending,'确实出现转折才接高光「这一趟，倒回来看看他从哪儿跑来的！」'];
+    }
+    if (forward && style === 'story') {
+      return ['01　把镜头留给他',identify,'旁白「' + question + '」',
+        '','02　人物线索',play,'旁白「' + call + '」',
+        '','03　回扣',ending,'用本场不同时刻的选择讲变化，不补写未经核实的经历。'];
+    }
     switch (style) {
       case 'live':
         return ['01　悬念',identify,'主讲「看' + name + '！就看接下来这两秒。」',
@@ -1426,24 +1436,29 @@
     const defending = /防守|拦截|抢断|封堵|补位/.test(cues);
     const dribble = /过人|带球|突破|变向/.test(cues);
     const shot = /射|打门|进球/.test(cues);
-    const action = dribble ? '变向前的站位、第二名防守人和下一脚的结果'
+    const forward = /插上|前插|套边|带刀后卫|后(?:排|场)跟进|后上包抄/.test(cues);
+    const action = forward ? '启动前的位置、前插路线、队友的传球选择和结果，没接到球也看无球作用'
+      : dribble ? '变向前的站位、第二名防守人和下一脚的结果'
       : receiving ? '来球路线、第一脚处理和随后出球或护球的结果'
       : passing ? '接球前的观察、出球线路和传完后的跑位' : defending ? '启动、封线和队友补位'
       : shot ? '起脚前的调整、球路和门前结果' : '启动、触球和下一次跑位';
-    const hook = dribble ? '看' + name + '，要是过了第一个，接着带吗？'
+    const hook = forward ? '盯住' + name + '。这趟往前跑，球没来就算白跑吗？'
+      : dribble ? '看' + name + '，要是过了第一个，接着带吗？'
       : receiving ? '球还没到，先看' + name + '。这一脚，他准备往哪儿停？'
       : passing ? '球传出去了，镜头先别走。' + name + '下一步去哪儿？'
       : defending ? '盯住' + name + '，看他先动，还是球先到？'
       : shot ? '先别看球门。看' + name + '起脚前这一步。' : '今天换个看法，先不追球。盯住' + name + '。';
-    const call = dribble ? '先别忙着数人。要是第二个也跟来了，他身后谁空了？'
+    const call = forward ? '先看他什么时候启动，再看持球人多了哪条出球线路。'
+      : dribble ? '先别忙着数人。要是第二个也跟来了，他身后谁空了？'
       : receiving ? '盯住第一脚。是顺势带走，还是直接做给队友？'
       : passing ? '先看接球队友，再看传球的人。' : defending ? '看他和球门之间，还留了多少空间。'
       : shot ? '这一脚，咱们听现场。' : '球在这边，他下一步往哪儿跑？';
-    const ending = receiving ? '留到下一脚的落点，回看接球前的站位。'
+    const ending = forward ? '回到全景核对前插对防守人和队友的影响。只报抽样核实的独立回合数，普通横传和界外球不单算。'
+      : receiving ? '留到下一脚的落点，回看接球前的站位。'
       : passing ? '切到接应者第一次触球，再回到同一全景看传球人的下一步。'
       : '挑最清楚的一次动作，回放启动前一拍，切回原速交代结果。';
     const style = el('reelStyle');
-    const duoReply = dribble ? call : receiving ? '看防守人从哪边上来。第一脚停向哪边，决定下一脚还来不来得及。'
+    const duoReply = forward || dribble ? call : receiving ? '看防守人从哪边上来。第一脚停向哪边，决定下一脚还来不来得及。'
       : passing ? '传完球可没下班。看他再跑一步，能不能把盯人的带走。'
       : defending ? '别光看谁跑得快。往前封一步，身后那条线谁来补？'
       : shot ? '球门先搁一边。看防守人的脚，哪一瞬间还能封住角度？'
@@ -1454,7 +1469,7 @@
       ...(moment && !/https?:|提取码|密码|口令/i.test(moment) ? ['制作台线索（待核，不改变剪辑范围）　' + moment] : []),
       '重点　' + (focus || action), '风格　' + style.selectedOptions[0].textContent,
       '参考技能　' + references(style.value,true), '',
-      ...reelScenes(style.value,name,number,action,hook,style.value === 'duo' ? duoReply : call,ending), '',
+      ...reelScenes(style.value,name,number,action,hook,style.value === 'duo' ? duoReply : call,ending,forward), '',
       '待核剧本 · 仅在指定范围内选片。以原片为准，遮挡、换人或号码不清的回合先留待核对。'
     ];
     saveOrder('个人集锦',name,text,reelSource(),true);

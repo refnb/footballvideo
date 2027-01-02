@@ -113,8 +113,10 @@ def check_cuts(cuts, bounds, manual):
         if manual:
             item.update(evidence='用户确认的播放器范围', action='指定片段', commentary='')
         else:
-            for key in ('action', 'evidence', 'commentary', 'reply'):
-                if key == 'reply' and key not in cut:
+            if 'run' in cut:
+                item['run'] = cut['run']
+            for key in ('action', 'evidence', 'commentary', 'reply', 'reaction'):
+                if key in ('reply', 'reaction') and key not in cut:
                     continue
                 value = cut.get(key, '')
                 if not isinstance(value, str) or len(value) > 500 or (key in ('action', 'evidence') and not value.strip()):

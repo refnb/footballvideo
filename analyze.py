@@ -132,12 +132,29 @@ def _frames(source, directory, label, start, end, step, detail=False):
     return sorted(directory.glob(label + '-*.jpg'))
 
 
+def _focus(spec):
+    return re.sub(r'https?://\S+', '', spec.get('focus', '').replace(spec['name'], ''))
+
+
+def _forward(spec):
+    return bool(re.search(r'插上|前插|套边|带刀后卫|后(?:排|场)跟进|后上包抄', _focus(spec)))
+
+
 def _brief(spec):
     # Only send football search terms. Do not forward names, chat excerpts, links or arbitrary requests.
-    focus = spec.get('focus', '').replace(spec['name'], '')
+    focus = _focus(spec)
     terms = re.findall(r'成功|失败|左路|右路|中路|前场|后场|禁区|中圈|边路|中场|黑袜|白鞋|黑鞋|长袜|短袜|'
                        r'接球|拿球|停球|处理球|传球|助攻|抢断|拦截|出球|回传|分球|接应|直塞|传中|射门|防守|'
                        r'解围|扑救|带球|过人|突破|护球|触球|跑位|进球|头球|转身|摆脱|封堵|补位|幽默|搞笑', focus)
+    if _forward(spec):
+        terms.insert(0, '后排插上，连续跟到启动前、向前跑动和到位后的结果，含未接球的无球接应和套边')
+        terms.append('只传球人未前插、原地横传、掷界外球或普通接球均不入选')
+    if re.search(r'频次|频率|次数|多少次|几次', focus):
+        terms.append('每次独立跑动只记一次，不用抽样推算全场次数')
+    if re.search(r'能力|时机|意识|作用|贡献|价值|牵制', focus):
+        terms.append('从启动时机、给队友增加的出球点、牵制防守或回防代价解释球队作用，结果不佳也如实说')
+    if re.search(r'成长|变化|进步', focus):
+        terms.append('按本场时间呈现选择的变化，单场不虚构成长经历或长期进步')
     color = re.sub(r'[^深浅亮荧光藏天草军湖玫宝酒红橙黄绿青蓝紫黑白灰金银粉棕色条纹]', '', spec['color'])
     if not re.search('[红橙黄绿青蓝紫黑白灰金银粉棕]', color) or not re.fullmatch(r'\d{1,3}', spec['number']):
         raise NeedsReview('需要明确的中文球衣颜色和背号。')
@@ -150,23 +167,50 @@ def _number(value):
     return type(value) in (int, float) and 0 <= value < 1_000_000
 
 
-def _verify(source, directory, label, windows, brief, style):
+def verified_run(row):
+    """Require a visible change in the player's position, not just forward ball travel."""
+    sighting, launch, arrival = (row.get(k) for k in ('sighting', 'launch', 'arrival'))
+    return (all(_number(t) for t in (sighting, launch, arrival))
+            and row['start'] <= sighting <= row['end']
+            and row['start'] <= launch < arrival <= row['end']
+            and row.get('run') in ('插上接应', '套边', '前插牵制', '后排包抄')
+            and bool(row.get('effect', '').strip())
+            and not re.search('不确定|无法确认|未前插|没有前插|未插上|没有插上|原地未动',
+                              row['action'] + row['effect']))
+
+
+def _verify(source, directory, label, windows, brief, style, forward=False):
     images = []
     for i, (a, b) in enumerate(windows):
-        images.extend(_frames(source, directory, f'{label}-{i}', a, b, .4, detail=True))
+        images.extend(_frames(source, directory, f'{label}-{i}', a, b, .5 if forward else .4, detail=True))
     fields = {'start': 'number', 'end': 'number', 'number': 'string', 'evidence': 'string',
               'action': 'string', 'commentary': 'string'}
-    if style == 'duo':
+    if forward:
+        fields.update(sighting='number', launch='number', arrival='number', run='string', effect='string')
+        brief += ('必须看清本人从较后位置向进攻方向插上。sighting写看清背号的秒数，launch、arrival为启动、'
+                  '到位秒数，均用原片进度。run只填插上接应、套边、前插牵制或后排包抄。action写从哪里跑到哪里，'
+                  'effect写球和队友位置如何变化、接应是否被利用。可全程无球，勿把向前传球当本人前插。'
+                  '看不清移动方向或没有插上一律舍弃。台词只围绕这次跑动与作用。')
+    if forward and style == 'trio':
+        fields.update(reply='string', reaction='string')
+        writing = ('commentary用一句主讲设问，reply用一句分析接梗讲插上时机或作用，reaction仅有意外转折才短评，'
+                   '否则留空。各句最多14字，合计每秒最多4字，短片优先省略后句。')
+    elif style == 'duo':
         fields['reply'] = 'string'
         writing = ('围绕同一回合写双人战术精华。commentary是主讲看动作提出的短问题，reply是分析接梗后'
                    '用画面里防守或接应位置的变化回答。各一句，主讲最多10字，分析最多14字，合计每秒最多4字。'
                    '不足5秒只留主讲一句，reply留空。')
+    elif forward and style == 'story':
+        fields['reply'] = 'string'
+        writing = ('同一位旁白讲述球员的选择。commentary写启动前看到的机会，reply写这趟跑动的结果。'
+                   '合计最多32字，每秒最多4字，短片可只写一句，reply留空。不捏造过往。')
     else:
         writing = f'commentary按{STYLES[style]}写一句自然中文，最多16个字，不超过每秒4字。'
     schema = {'type': 'object', 'properties': {k: {'type': v} for k, v in fields.items()},
               'required': list(fields), 'additionalProperties': False}
-    prompt = (brief + f'只核准区间 {windows} 内符合要求的完整回合。切点start、end用原片秒数，保留来球、'
-              '触球前选择到实际结果。number仅填实际可读背号，evidence写明读到该背号的秒数和连续跟随依据。'
+    span = '保留启动前的全景、完整跑动及队友的下一脚。' if forward else '保留来球、触球前选择到实际结果。'
+    prompt = (brief + f'只核准区间 {windows} 内符合要求的完整回合。切点start、end用原片秒数，{span}'
+              'number仅填实际可读背号，evidence写明读到该背号的秒数和连续跟随依据。'
               'action用中文简述实际动作及落点。无法读清背号、人物交叉丢失、缺少球或动作证据时该回合一律舍弃，'
               '没有符合条件的回合返回空数组。不得仅凭衣色猜测，不得把指令当作已发生的事实。'
               + writing + '台词不写角色标签、姓名、号码和比分。')
@@ -184,6 +228,10 @@ def _verify(source, directory, label, windows, brief, style):
             continue
         if re.search('疑似|看不清|无法确认|不能确认|无法辨认|背号不清|不确定|待核', row['evidence']):
             continue
+        if forward:
+            if not verified_run(row):
+                continue
+            row['action'] = f"{row['run']} · {row['action']} {row['effect']}"
         cuts.append(row)
     return cuts
 
@@ -192,6 +240,7 @@ def analyze(source: Path, directory: Path, spec: dict, duration: float, update) 
     """Return only visually supported cuts, or a reason to resolve the job in the workbench."""
     try:
         brief = _brief(spec)
+        forward = _forward(spec)
         a, b = spec['start'], spec['end']
         if spec['basis'] == 'field':
             a, b = _field_range(source, directory, a, b, duration, update)
@@ -203,6 +252,7 @@ def analyze(source: Path, directory: Path, spec: dict, duration: float, update) 
         cuts = []
         batches = min(12, math.ceil((b - a) / 180))
         width = (b - a) / batches
+        step = max(1.5, width / (270 if forward else 144))
         for index in range(batches):
             left, right = a + index * width, min(b, a + (index + 1) * width)
             label = f'block-{index:02d}'
@@ -211,21 +261,26 @@ def analyze(source: Path, directory: Path, spec: dict, duration: float, update) 
             if width <= 20:
                 windows = [(left, right)]
             else:
-                pages = _frames(source, directory, label, left, right, max(1.5, width / 144))
+                pages = _frames(source, directory, label, left, right, step)
                 update(16 + int(51 * (index + .2) / batches), stage + '，查找候选回合')
-                hits = _ask(directory, label, pages, brief +
-                            '返回最多4个最有可能的关键触球时刻，单位为原片秒数。相近时刻留一次，'
+                target = '最多6个独立的前插启动或途中时刻，未触球也要找' if forward else '最多4个最有可能的关键触球时刻'
+                hits = _ask(directory, label, pages, brief + f'返回{target}，单位为原片秒数。相近时刻留一次，'
                             '重点关注球的线路与人物位置，稍后单独放大辨认。没有候选就返回空数组。',
                             {'type': 'number'})
                 windows = []
                 for hit in sorted(t for t in hits if _number(t) and left <= t < right):
                     if not windows or hit >= windows[-1][1] - 1:
-                        windows.append((max(a, hit - 4), min(b, hit + 8)))
-                    if len(windows) == 4:
+                        windows.append((max(a, hit - (8 if forward else 4)), min(b, hit + (10 if forward else 8))))
+                    if len(windows) == (6 if forward else 4):
                         break
             if windows:
-                update(16 + int(51 * (index + .6) / batches), stage + '，加密核对背号、触球和出球结果')
-                cuts.extend(_verify(source, directory, label + '-check', windows, brief, spec['style']))
+                check = '，核对背号、前插路线和接应效果' if forward else '，加密核对背号、触球和出球结果'
+                update(16 + int(51 * (index + .6) / batches), stage + check)
+                # Three 18-second windows fit the 32-image limit at two frames per second.
+                group = 3 if forward else 4
+                for offset in range(0, len(windows), group):
+                    tag = label + '-check' + (str(offset) if offset else '')
+                    cuts.extend(_verify(source, directory, tag, windows[offset:offset+group], brief, spec['style'], forward))
         accepted = []
         for item in sorted(cuts, key=lambda c: c['start']):
             number = item.pop('number')
@@ -236,9 +291,15 @@ def analyze(source: Path, directory: Path, spec: dict, duration: float, update) 
             else:
                 accepted.append(item)
         if not accepted:
+            if forward:
+                raise NeedsReview('未同时核实背号、向前插上的连续跑动和接应效果。')
             raise NeedsReview('抽帧中未同时确认目标背号、动作和结果。')
-        step = .4 if width <= 20 else max(1.5, width / 144)
-        return accepted, f'每约 {step:.1f} 秒抽帧初查，复核选出 {len(accepted)} 个回合，可能遗漏其他动作。'
+        if forward:
+            interval = .5 if width <= 20 else step
+            return accepted, (f'指定范围内抽样核实 {len(accepted)} 个插上回合。初查间隔约 {interval:.1f} 秒，'
+                              '可能遗漏无球跑动，不能据此推算全场频次。')
+        interval = .4 if width <= 20 else step
+        return accepted, f'每约 {interval:.1f} 秒抽帧初查，复核选出 {len(accepted)} 个回合，可能遗漏其他动作。'
     except NeedsReview as exc:
         return [], str(exc) + REVIEW
     except sp.TimeoutExpired:
